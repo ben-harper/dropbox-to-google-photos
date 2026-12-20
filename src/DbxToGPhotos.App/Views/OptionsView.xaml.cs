@@ -26,12 +26,17 @@ public partial class OptionsView : Page
     {
         if (ViewModel.IsMove)
         {
+            var sharedCount = ViewModel.SelectedFolders.Sum(f => f.DirectSharedCount);
+            var sharedNote = sharedCount > 0
+                ? $"\n\nNote: {sharedCount:N0} selected file(s) are in shared Dropbox folders and will be copied only (kept in Dropbox so other members aren't affected)."
+                : "";
+
             var result = MessageBox.Show(
-                "You selected MOVE mode.\n\nFiles will be permanently deleted from Dropbox after they are uploaded to Google Photos.\n\nAre you sure?", 
-                "Confirm Destructive Move", 
-                MessageBoxButton.YesNo, 
+                $"You selected MOVE mode.\n\nFiles will be permanently deleted from Dropbox after they are uploaded and verified in Google Photos.{sharedNote}\n\nAre you sure?",
+                "Confirm Destructive Move",
+                MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
-                
+
             if (result != MessageBoxResult.Yes) return;
         }
 

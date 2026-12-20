@@ -16,6 +16,8 @@ public sealed class FolderNode
     public int DirectMediaCount => Files.Count(f => f.Kind is MediaKind.Photo or MediaKind.Video);
     public ulong DirectMediaBytes => (ulong)Files.Where(f => f.Kind is MediaKind.Photo or MediaKind.Video).Sum(f => (decimal)f.Size);
     public int DirectUnsupportedCount => Files.Count(f => f.Kind == MediaKind.Unsupported);
+    public int DirectSharedCount => Files.Count(f => f.IsShared && f.Kind is MediaKind.Photo or MediaKind.Video);
+    public bool HasSharedMedia => DirectSharedCount > 0;
 
     public int TotalMediaCount => DirectMediaCount + Children.Sum(c => c.TotalMediaCount);
     public ulong TotalMediaBytes => DirectMediaBytes + (ulong)Children.Sum(c => (decimal)c.TotalMediaBytes);

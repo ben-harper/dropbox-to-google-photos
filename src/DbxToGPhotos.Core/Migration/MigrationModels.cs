@@ -6,6 +6,8 @@ public sealed record MigrationOptions
 {
     /// <summary>Delete each Dropbox original after its upload is verified.</summary>
     public bool Move { get; init; }
+    /// <summary>Allow Move mode to delete files in shared Dropbox folders (default false to protect other members).</summary>
+    public bool DeleteSharedFiles { get; init; }
     /// <summary>Plan only: nothing is downloaded, uploaded or deleted.</summary>
     public bool DryRun { get; init; }
     public int Parallelism { get; init; } = 3;

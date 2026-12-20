@@ -79,6 +79,7 @@
                     <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
                     <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="*" />
                     <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="*" />
+                    <DataGridTextColumn Header="Shared" Binding="{Binding SharedStatus}" Width="Auto" />
                     <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="2*" />
                 </ui:DataGrid.Columns>
             </ui:DataGrid>

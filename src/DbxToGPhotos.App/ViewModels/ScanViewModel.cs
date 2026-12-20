@@ -98,6 +98,7 @@ public partial class FolderItemViewModel : ObservableObject
     public string DisplayPath => Node.Path == "" ? "/" : Node.Path;
     public string FileCount => $"{Node.DirectMediaCount} items";
     public string Size => $"{Node.DirectMediaBytes / 1024.0 / 1024.0:N1} MB";
+    public string SharedStatus => Node.HasSharedMedia ? "Shared" : "";
     public string Details => string.Join(", ", Node.TypeBreakdown.Select(kvp => $"{kvp.Key.ToUpper()}: {kvp.Value}"));
 
     public FolderItemViewModel(FolderNode node)

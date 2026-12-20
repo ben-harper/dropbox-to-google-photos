@@ -257,37 +257,44 @@ public sealed class MigrationEngine
         var deleted = false;
         if (options.Move && !options.DryRun)
         {
-            try
+            if (file.IsShared && !options.DeleteSharedFiles)
             {
-                var state = record.State;
-                if (state == MigratedState.Processing)
+                detail += "; original kept (file is in a shared Dropbox folder)";
+            }
+            else
+            {
+                try
                 {
-                    var check = await _photos.VerifyAsync([record.MediaItemId], ct);
-                    if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                    var state = record.State;
+                    if (state == MigratedState.Processing)
                     {
-                        _store.MarkVerified(record.MediaItemId);
-                        state = MigratedState.Verified;
+                        var check = await _photos.VerifyAsync([record.MediaItemId], ct);
+                        if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                        {
+                            _store.MarkVerified(record.MediaItemId);
+                            state = MigratedState.Verified;
+                        }
+                    }
+                    if (state == MigratedState.Verified)
+                    {
+                        deleted = await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, file.Rev, ct);
+                        if (deleted) _store.MarkDeleted(file.PathLower);
+                        else detail += "; NOT deleted (file changed in Dropbox)";
+                    }
+                    else if (state == MigratedState.Unverifiable)
+                    {
+                        detail += "; original kept (cannot verify pre-existing Google Photos item)";
+                    }
+                    else
+                    {
+                        detail += "; original kept (Google is still processing the video)";
                     }
                 }
-                if (state == MigratedState.Verified)
+                catch (Exception ex) when (IsNonFatal(ex, ct))
                 {
-                    deleted = await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, file.Rev, ct);
-                    if (deleted) _store.MarkDeleted(file.PathLower);
-                    else detail += "; NOT deleted (file changed in Dropbox)";
+                    _log.Warning(ex, "Post-migration verification/delete failed for {Path}", file.PathDisplay);
+                    detail += $"; original kept ({ex.Message})";
                 }
-                else if (state == MigratedState.Unverifiable)
-                {
-                    detail += "; original kept (cannot verify pre-existing Google Photos item)";
-                }
-                else
-                {
-                    detail += "; original kept (Google is still processing the video)";
-                }
-            }
-            catch (Exception ex) when (IsNonFatal(ex, ct))
-            {
-                _log.Warning(ex, "Post-migration verification/delete failed for {Path}", file.PathDisplay);
-                detail += $"; original kept ({ex.Message})";
             }
         }
 
@@ -494,9 +501,15 @@ public sealed class MigrationEngine
 
             var detail = isDeduplicated ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
             var deleted = false;
+            var keptShared = false;
             if (options.Move)
             {
-                if (isDeduplicated)
+                if (file.IsShared && !options.DeleteSharedFiles)
+                {
+                    keptShared = true;
+                    detail += "; original kept (file is in a shared Dropbox folder)";
+                }
+                else if (isDeduplicated)
                 {
                     detail += "; original kept (cannot verify pre-existing Google Photos item)";
                 }
@@ -527,7 +540,8 @@ public sealed class MigrationEngine
                 }
             }
 
-            Emit($"   {(isDeduplicated ? "⚠️" : "✅")} {file.Name} → {albumTitle}{(deleted ? " (moved)" : "")}{(isDeduplicated ? " (Deduplicated, original kept)" : "")}");
+            var suffix = deleted ? " (moved)" : keptShared ? " (shared, original kept)" : isDeduplicated ? " (Deduplicated, original kept)" : "";
+            Emit($"   {(isDeduplicated ? "⚠️" : "✅")} {file.Name} → {albumTitle}{suffix}");
             Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, isDeduplicated ? FileOutcome.Deduplicated : FileOutcome.Migrated, detail, file.Size, deleted));
         }
     }
