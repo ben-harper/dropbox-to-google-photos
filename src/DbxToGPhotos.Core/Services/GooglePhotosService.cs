@@ -138,7 +138,15 @@ public sealed class GooglePhotosService : IGooglePhotosService, IDisposable
                 var item = r?["mediaItem"];
                 if (item is null)
                 {
-                    list.Add(new VerifiedMediaItem(chunk[i], VerifyState.Missing, null, r?["status"]?["message"]?.GetValue<string>()));
+                    var statusCode = r?["status"]?["code"]?.GetValue<int>();
+                    var statusMsg = r?["status"]?["message"]?.GetValue<string>();
+                    var isPermissionDenied = statusCode == 7 ||
+                        (statusMsg?.Contains("permission", StringComparison.OrdinalIgnoreCase) ?? false);
+                    list.Add(new VerifiedMediaItem(
+                        chunk[i],
+                        isPermissionDenied ? VerifyState.PermissionDenied : VerifyState.Missing,
+                        null,
+                        statusMsg));
                     continue;
                 }
                 var videoStatus = item["mediaMetadata"]?["video"]?["status"]?.GetValue<string>();

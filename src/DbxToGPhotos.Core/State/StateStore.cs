@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DbxToGPhotos.Core.State;
 
-public enum MigratedState { Verified, Processing }
+public enum MigratedState { Verified, Processing, Unverifiable }
 
 public sealed record MigratedRecord(
     string ContentHash,

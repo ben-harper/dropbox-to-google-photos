@@ -40,7 +40,7 @@ public sealed record NewMediaItem(string UploadToken, string FileName, string? D
 
 public sealed record CreatedMediaItem(string UploadToken, string? MediaItemId, string? FileName, string? Error);
 
-public enum VerifyState { Ready, Processing, Failed, Missing }
+public enum VerifyState { Ready, Processing, Failed, Missing, PermissionDenied }
 
 public sealed record VerifiedMediaItem(string MediaItemId, VerifyState State, string? FileName, string? Detail);
 

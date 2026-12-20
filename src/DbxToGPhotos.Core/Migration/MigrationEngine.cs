@@ -247,6 +247,10 @@ public sealed class MigrationEngine
                 if (deleted) _store.MarkDeleted(file.PathLower);
                 else detail += "; NOT deleted (file changed in Dropbox)";
             }
+            else if (state == MigratedState.Unverifiable)
+            {
+                detail += "; original kept (cannot verify pre-existing Google Photos item)";
+            }
             else
             {
                 detail += "; original kept (Google is still processing the video)";
@@ -377,6 +381,15 @@ public sealed class MigrationEngine
                 Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
                 continue;
             }
+            if (v.State == VerifyState.Missing)
+            {
+                var why = string.IsNullOrWhiteSpace(v.Detail)
+                    ? "Google Photos could not verify the uploaded item; original preserved"
+                    : $"Google Photos could not verify the uploaded item ({v.Detail}); original preserved";
+                Emit($"   ❌ {file.Name}: {why}");
+                Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
+                continue;
+            }
             if (v.FileName is not null && !string.Equals(v.FileName, file.Name, StringComparison.OrdinalIgnoreCase))
             {
                 var why = $"Verification mismatch: Google has '{v.FileName}'";
@@ -385,16 +398,25 @@ public sealed class MigrationEngine
                 continue;
             }
 
-            var isMissing = v.State == VerifyState.Missing;
-            var ready = v.State == VerifyState.Ready || isMissing;
-            _store.RecordMigrated(new MigratedRecord(Key(file), file.PathLower, mediaId, albumTitle,
-                ready ? MigratedState.Verified : MigratedState.Processing, false));
+            var isDeduplicated = v.State == VerifyState.PermissionDenied;
+            var isReady = v.State == VerifyState.Ready;
+            var migratedState = isReady
+                ? MigratedState.Verified
+                : isDeduplicated
+                    ? MigratedState.Unverifiable
+                    : MigratedState.Processing;
 
-            var detail = isMissing ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
+            _store.RecordMigrated(new MigratedRecord(Key(file), file.PathLower, mediaId, albumTitle, migratedState, false));
+
+            var detail = isDeduplicated ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
             var deleted = false;
             if (options.Move)
             {
-                if (!ready)
+                if (isDeduplicated)
+                {
+                    detail += "; original kept (cannot verify pre-existing Google Photos item)";
+                }
+                else if (!isReady)
                 {
                     detail += "; original kept until Google finishes processing the video (run again later to remove it)";
                 }
@@ -410,8 +432,8 @@ public sealed class MigrationEngine
                 }
             }
 
-            Emit($"   {(isMissing ? "⚠️" : "✅")} {file.Name} → {albumTitle}{(deleted ? " (moved)" : "")}{(isMissing ? " (Deduplicated)" : "")}");
-            Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, isMissing ? FileOutcome.Deduplicated : FileOutcome.Migrated, detail, file.Size, deleted));
+            Emit($"   {(isDeduplicated ? "⚠️" : "✅")} {file.Name} → {albumTitle}{(deleted ? " (moved)" : "")}{(isDeduplicated ? " (Deduplicated, original kept)" : "")}");
+            Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, isDeduplicated ? FileOutcome.Deduplicated : FileOutcome.Migrated, detail, file.Size, deleted));
         }
     }
 
