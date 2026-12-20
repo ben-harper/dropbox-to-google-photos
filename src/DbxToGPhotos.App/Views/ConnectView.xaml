@@ -11,7 +11,7 @@
     </Page.DataContext>
 
     <Page.Resources>
-        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+        <local:StringNotEmptyToBooleanConverter x:Key="StringNotEmptyToBooleanConverter" />
         <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
     </Page.Resources>
@@ -73,7 +73,7 @@
         <StackPanel Grid.Row="1" MaxWidth="750" HorizontalAlignment="Left" Width="750">
             
             <ui:InfoBar Title="Error" Message="{Binding ErrorMessage}" Severity="Error" 
-                        IsOpen="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibilityConverter}, ConverterParameter=invert}" 
+                        IsOpen="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToBooleanConverter}}" 
                         Margin="0,0,0,16"/>
 
             <!-- Dropbox Card -->

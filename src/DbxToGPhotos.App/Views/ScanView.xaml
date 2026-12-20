@@ -11,7 +11,7 @@
     </Page.DataContext>
 
     <Page.Resources>
-        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+        <local:StringNotEmptyToBooleanConverter x:Key="StringNotEmptyToBooleanConverter" />
         <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
         <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
@@ -33,7 +33,7 @@
             </StackPanel>
 
             <ui:InfoBar Grid.Row="1" Title="Error" Message="{Binding ErrorText}" Severity="Error" 
-                        IsOpen="{Binding ErrorText, Converter={StaticResource StringNotEmptyToVisibilityConverter}, ConverterParameter=invert}" 
+                        IsOpen="{Binding ErrorText, Converter={StaticResource StringNotEmptyToBooleanConverter}}" 
                         Margin="0,0,0,16"/>
 
             <Grid Grid.Row="2">
