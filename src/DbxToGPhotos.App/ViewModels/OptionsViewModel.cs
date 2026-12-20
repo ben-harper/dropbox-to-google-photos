@@ -29,9 +29,9 @@ public partial class OptionsViewModel : ObservableObject
         YearAlbumFormat = _settings.YearAlbumFormat;
         SkipAlreadyMigrated = _settings.SkipAlreadyMigrated;
 
-        var totalFiles = selectedFolders.Sum(f => f.TotalMediaCount);
-        var totalBytes = selectedFolders.Sum(f => (decimal)f.TotalMediaBytes) / 1024 / 1024 / 1024;
-        TotalSummary = $"{totalFiles:N0} files ({totalBytes:N2} GB) selected for migration.";
+        var totalFiles = selectedFolders.Sum(f => f.DirectMediaCount);
+        var totalBytes = selectedFolders.Sum(f => (decimal)f.DirectMediaBytes) / 1024 / 1024 / 1024;
+        TotalSummary = $"{totalFiles:N0} files ({totalBytes:N2} GB) across {selectedFolders.Count:N0} folder(s) selected for migration.";
     }
 
     public MigrationOptions BuildOptions()

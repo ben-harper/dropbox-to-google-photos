@@ -65,24 +65,36 @@
                 </StackPanel>
             </ui:Card>
 
-            <ui:DataGrid Grid.Column="1" ItemsSource="{Binding Folders}" AutoGenerateColumns="False" 
-                         CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
-                         HeadersVisibility="Column">
-                <ui:DataGrid.Columns>
-                    <DataGridTemplateColumn Header="Select">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
-                    <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="*" />
-                    <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="*" />
-                    <DataGridTextColumn Header="Shared" Binding="{Binding SharedStatus}" Width="Auto" />
-                    <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="2*" />
-                </ui:DataGrid.Columns>
-            </ui:DataGrid>
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                    <ui:Button Content="Select All" Command="{Binding SelectAllCommand}" Margin="0,0,8,0"/>
+                    <ui:Button Content="Deselect All" Command="{Binding DeselectAllCommand}"/>
+                </StackPanel>
+
+                <ui:DataGrid Grid.Row="1" ItemsSource="{Binding Folders}" AutoGenerateColumns="False" 
+                             CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                             HeadersVisibility="Column">
+                    <ui:DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Select">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
+                        <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="*" />
+                        <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="*" />
+                        <DataGridTextColumn Header="Shared" Binding="{Binding SharedStatus}" Width="Auto" />
+                        <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="2*" />
+                    </ui:DataGrid.Columns>
+                </ui:DataGrid>
+            </Grid>
         </Grid>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">

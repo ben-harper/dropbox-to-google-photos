@@ -87,6 +87,18 @@ public partial class ScanViewModel : ObservableObject
     {
         _cts?.Cancel();
     }
+
+    [RelayCommand]
+    private void SelectAll()
+    {
+        foreach (var f in Folders) f.IsSelected = true;
+    }
+
+    [RelayCommand]
+    private void DeselectAll()
+    {
+        foreach (var f in Folders) f.IsSelected = false;
+    }
 }
 
 public partial class FolderItemViewModel : ObservableObject
