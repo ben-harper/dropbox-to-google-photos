@@ -6,9 +6,8 @@
       Title="Summary">
 
     <Page.Resources>
-        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-        <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
+        <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
     </Page.Resources>
 
     <Grid Margin="24">
@@ -26,42 +25,59 @@
 
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250"/>
+                <ColumnDefinition Width="260"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <ui:Card Grid.Column="0" VerticalAlignment="Top" Margin="0,0,16,0">
-                <StackPanel>
-                    <TextBlock Text="Results" FontWeight="SemiBold" Margin="0,0,0,12"/>
-                    
-                    <TextBlock Text="Migrated:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding MigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,16,0">
+                <ui:Card VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="Results" FontWeight="SemiBold" Margin="0,0,0,12"/>
 
-                    <TextBlock Text="Already in Google Photos:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding AlreadyMigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
-                    
-                    <TextBlock Text="Skipped (unsupported):" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding SkippedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
-                    
-                    <TextBlock Text="Failed:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding FailedCount}" FontWeight="Medium" Foreground="Red" Margin="0,0,0,16"/>
+                        <TextBlock Text="{Binding MigratedLabel}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding MigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
 
-                    <TextBlock Text="Data Uploaded:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding UploadedSize}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        <StackPanel Visibility="{Binding HasDeduplicated, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="Deduplicated by Google:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="{Binding DeduplicatedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        </StackPanel>
 
-                    <TextBlock Text="Albums Created:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding AlbumsCreated}" FontWeight="Medium" Margin="0,0,0,16"/>
+                        <TextBlock Text="Already in Google Photos:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding AlreadyMigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
 
-                    <TextBlock Text="Time Taken:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <TextBlock Text="{Binding TimeTaken}" FontWeight="Medium" Margin="0,0,0,16"/>
-                </StackPanel>
-            </ui:Card>
+                        <TextBlock Text="Skipped (unsupported):" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding SkippedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+
+                        <StackPanel Visibility="{Binding HasNotStarted, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="Not started:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="{Binding NotStartedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding ShowDeleted, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="Deleted from Dropbox:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="{Binding DeletedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        </StackPanel>
+
+                        <TextBlock Text="Failed:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding FailedCount}" FontWeight="Medium" Foreground="Red" Margin="0,0,0,16"/>
+
+                        <TextBlock Text="{Binding UploadedSizeLabel}" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding UploadedSize}" FontWeight="Medium" Margin="0,0,0,8"/>
+
+                        <TextBlock Text="Albums Created:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding AlbumsCreated}" FontWeight="Medium" Margin="0,0,0,16"/>
+
+                        <TextBlock Text="Time Taken:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding TimeTaken}" FontWeight="Medium" Margin="0,0,0,8"/>
+                    </StackPanel>
+                </ui:Card>
+            </ScrollViewer>
 
             <ui:Card Grid.Column="1">
                 <StackPanel>
                     <TextBlock Text="Failed Files" FontWeight="SemiBold" Margin="0,0,0,12"
                                Visibility="{Binding HasFailures, Converter={StaticResource BooleanToVisibilityConverter}}"/>
-                    
+
                     <ui:DataGrid ItemsSource="{Binding FailedFiles}" AutoGenerateColumns="False" 
                                  CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
                                  Visibility="{Binding HasFailures, Converter={StaticResource BooleanToVisibilityConverter}}"
@@ -72,8 +88,8 @@
                         </ui:DataGrid.Columns>
                     </ui:DataGrid>
 
-                    <TextBlock Text="All files migrated successfully!" FontSize="16" Foreground="Green"
-                               Visibility="{Binding HasFailures, Converter={StaticResource InverseBooleanConverter}}"
+                    <TextBlock Text="{Binding NoFailuresMessage}" FontSize="16" Foreground="Green" TextWrapping="Wrap"
+                               Visibility="{Binding HasFailures, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                                HorizontalAlignment="Center" Margin="0,40,0,0"/>
                 </StackPanel>
             </ui:Card>

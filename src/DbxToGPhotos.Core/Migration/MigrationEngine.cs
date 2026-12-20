@@ -167,13 +167,23 @@ public sealed class MigrationEngine
 
         if (options.DryRun)
         {
+            var byAlbum = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var file in pending)
             {
                 var album = folder.AlbumOverride ?? namer.AlbumFor(folder.FolderPath, DateResolver.Resolve(file, null).Date);
                 fr.Albums.Add(album);
+                byAlbum[album] = byAlbum.TryGetValue(album, out var count) ? count + 1 : 1;
                 var exists = _store.GetAlbum(album) is not null;
+                var moveNote = options.Move
+                    ? (file.IsShared && !options.DeleteSharedFiles ? " (shared; would keep in Dropbox)" : " then delete from Dropbox")
+                    : "";
                 Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, album, FileOutcome.Planned,
-                    $"Would upload to {(exists ? "" : "new ")}album '{album}'{(options.Move ? " then delete from Dropbox" : "")}", file.Size));
+                    $"Would upload to {(exists ? "" : "new ")}album '{album}'{moveNote}", file.Size));
+            }
+            foreach (var (album, count) in byAlbum.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var exists = _store.GetAlbum(album) is not null;
+                Emit($"   📋 Would upload {count:N0} file(s) → {(exists ? "" : "new ")}album '{album}'");
             }
             tracker.Publish(force: true);
             return;
