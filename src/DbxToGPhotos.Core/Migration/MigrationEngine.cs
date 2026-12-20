@@ -191,6 +191,11 @@ public sealed class MigrationEngine
         }
     }
 
+    private static bool IsNonFatal(Exception ex, CancellationToken ct) =>
+        ex is not QuotaExceededException
+        and not AuthExpiredException
+        && (ex is not OperationCanceledException || !ct.IsCancellationRequested);
+
     /// <summary>Returns true if the file was already migrated by an earlier run and needs no upload.</summary>
     private async Task<bool> HandleAlreadyMigratedAsync(DropboxFile file, PlannedFolder folder, FolderReport fr, AlbumNamer namer,
         MigrationOptions options, MigrationReport report, ProgressTracker tracker, CancellationToken ct)
@@ -212,6 +217,9 @@ public sealed class MigrationEngine
 
         if (inAlbum is null)
         {
+            // Non-app-owned deduplicated items cannot be added to another album via batchAddMediaItems; fall back to normal upload.
+            if (record.State == MigratedState.Unverifiable) return false;
+
             if (options.DryRun)
             {
                 outcome = FileOutcome.Planned;
@@ -219,43 +227,67 @@ public sealed class MigrationEngine
             }
             else
             {
-                // Same bytes already in Google Photos (e.g. a duplicate in another folder): reuse it, don't upload twice.
-                var target = await EnsureAlbumAsync(album, 1, report, ct);
-                await _photos.AddToAlbumAsync(target.AlbumId, [record.MediaItemId], ct);
-                _store.AddToAlbumCount(target.Title, 1);
-                _store.RecordMigrated(record with { DropboxPath = file.PathLower, AlbumTitle = album, DeletedFromDropbox = false });
-                outcome = FileOutcome.AddedToAlbum;
-                detail = $"Identical file already uploaded; added to album '{album}'";
-                Emit($"   ➕ {file.Name} → {album} (duplicate content, reused)");
+                try
+                {
+                    // Same bytes already in Google Photos (e.g. a duplicate in another folder): reuse it, don't upload twice.
+                    var target = await EnsureAlbumAsync(album, 1, report, ct);
+                    await _photos.AddToAlbumAsync(target.AlbumId, [record.MediaItemId], ct);
+                    _store.AddToAlbumCount(target.Title, 1);
+                    _store.RecordMigrated(record with { DropboxPath = file.PathLower, AlbumTitle = album, DeletedFromDropbox = false });
+                    outcome = FileOutcome.AddedToAlbum;
+                    detail = $"Identical file already uploaded; added to album '{album}'";
+                    Emit($"   ➕ {file.Name} → {album} (duplicate content, reused)");
+                }
+                catch (HttpRequestFailedException ex) when (ex.Status is 400 or 403)
+                {
+                    // Existing Google Photos item isn't owned by this app; fall back to uploading it to the target album.
+                    _log.Warning(ex, "Could not reuse existing item {MediaItemId} for {Path}; falling back to upload", record.MediaItemId, file.PathDisplay);
+                    return false;
+                }
+                catch (Exception ex) when (IsNonFatal(ex, ct))
+                {
+                    _log.Warning(ex, "Failed adding already-migrated file {Path} to album {Album}", file.PathDisplay, album);
+                    Emit($"   ❌ {file.Name}: {ex.Message}");
+                    Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, album, FileOutcome.Failed, ex.Message, file.Size));
+                    return true;
+                }
             }
         }
 
         var deleted = false;
         if (options.Move && !options.DryRun)
         {
-            var state = record.State;
-            if (state == MigratedState.Processing)
+            try
             {
-                var check = await _photos.VerifyAsync([record.MediaItemId], ct);
-                if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                var state = record.State;
+                if (state == MigratedState.Processing)
                 {
-                    _store.MarkVerified(record.MediaItemId);
-                    state = MigratedState.Verified;
+                    var check = await _photos.VerifyAsync([record.MediaItemId], ct);
+                    if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                    {
+                        _store.MarkVerified(record.MediaItemId);
+                        state = MigratedState.Verified;
+                    }
+                }
+                if (state == MigratedState.Verified)
+                {
+                    deleted = await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, file.Rev, ct);
+                    if (deleted) _store.MarkDeleted(file.PathLower);
+                    else detail += "; NOT deleted (file changed in Dropbox)";
+                }
+                else if (state == MigratedState.Unverifiable)
+                {
+                    detail += "; original kept (cannot verify pre-existing Google Photos item)";
+                }
+                else
+                {
+                    detail += "; original kept (Google is still processing the video)";
                 }
             }
-            if (state == MigratedState.Verified)
+            catch (Exception ex) when (IsNonFatal(ex, ct))
             {
-                deleted = await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, file.Rev, ct);
-                if (deleted) _store.MarkDeleted(file.PathLower);
-                else detail += "; NOT deleted (file changed in Dropbox)";
-            }
-            else if (state == MigratedState.Unverifiable)
-            {
-                detail += "; original kept (cannot verify pre-existing Google Photos item)";
-            }
-            else
-            {
-                detail += "; original kept (Google is still processing the video)";
+                _log.Warning(ex, "Post-migration verification/delete failed for {Path}", file.PathDisplay);
+                detail += $"; original kept ({ex.Message})";
             }
         }
 
@@ -299,7 +331,7 @@ public sealed class MigrationEngine
                     Interlocked.CompareExchange(ref fatal, ex, null);
                     Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, null, FileOutcome.NotStarted, ex.Message, file.Size));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+                catch (Exception ex) when (IsNonFatal(ex, token))
                 {
                     _log.Warning(ex, "Failed {Path}", file.PathDisplay);
                     Emit($"   ❌ {file.Name}: {ex.Message}");
@@ -316,13 +348,40 @@ public sealed class MigrationEngine
         foreach (var group in uploaded.GroupBy(u => u.Album))
         {
             var items = group.ToList();
-            var album = await EnsureAlbumAsync(group.Key, items.Count, report, ct);
+            AlbumRecord album;
+            try
+            {
+                album = await EnsureAlbumAsync(group.Key, items.Count, report, ct);
+            }
+            catch (Exception ex) when (IsNonFatal(ex, ct))
+            {
+                _log.Warning(ex, "Failed ensuring album '{Album}' for {Count} item(s)", group.Key, items.Count);
+                Emit($"   ❌ Album '{group.Key}': {ex.Message}");
+                foreach (var u in items)
+                    Complete(fr, tracker, new FileResult(u.File.PathDisplay, folder.FolderPath, group.Key,
+                        FileOutcome.Failed, $"Failed creating/loading album '{group.Key}': {ex.Message}", u.File.Size));
+                continue;
+            }
             fr.Albums.Add(album.Title);
 
             foreach (var batch in items.Chunk(50))
             {
-                var results = await _photos.BatchCreateAsync(album.AlbumId,
-                    batch.Select(u => new NewMediaItem(u.Token, u.File.Name)).ToList(), ct);
+                IReadOnlyList<CreatedMediaItem> results;
+                try
+                {
+                    results = await _photos.BatchCreateAsync(album.AlbumId,
+                        batch.Select(u => new NewMediaItem(u.Token, u.File.Name)).ToList(), ct);
+                }
+                catch (Exception ex) when (IsNonFatal(ex, ct))
+                {
+                    _log.Warning(ex, "BatchCreate failed for {Count} item(s) in album '{Album}'", batch.Length, album.Title);
+                    Emit($"   ❌ Failed creating {batch.Length} item(s) in '{album.Title}': {ex.Message}");
+                    foreach (var u in batch)
+                        Complete(fr, tracker, new FileResult(u.File.PathDisplay, folder.FolderPath, album.Title,
+                            FileOutcome.Failed, $"Batch create failed: {ex.Message}", u.File.Size));
+                    continue;
+                }
+
                 var ok = 0;
                 for (var i = 0; i < batch.Length; i++)
                 {
@@ -353,32 +412,45 @@ public sealed class MigrationEngine
     private async Task VerifyAndFinishAsync(List<(Uploaded Item, string MediaItemId, string AlbumTitle)> created,
         PlannedFolder folder, FolderReport fr, MigrationOptions options, ProgressTracker tracker, CancellationToken ct)
     {
-        var results = (await _photos.VerifyAsync(created.Select(c => c.MediaItemId).ToList(), ct))
-            .ToDictionary(v => v.MediaItemId);
-
-        // Brief retry for newly-created items not yet visible in batchGet (PermissionDenied is permanent and never polled).
-        var missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
-        for (var attempt = 0; attempt < MaxMissingPolls && missingIds.Count > 0; attempt++)
+        Dictionary<string, VerifiedMediaItem> results;
+        try
         {
-            await Task.Delay(MissingPollInterval, ct);
-            var again = await _photos.VerifyAsync(missingIds, ct);
-            foreach (var v in again) results[v.MediaItemId] = v;
-            missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
-        }
+            results = (await _photos.VerifyAsync(created.Select(c => c.MediaItemId).ToList(), ct))
+                .ToDictionary(v => v.MediaItemId);
 
-        // Videos take longer to transcode; poll Processing items up to VideoProcessingWait.
-        var sw = Stopwatch.StartNew();
-        var processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
-        if (processingIds.Count > 0)
-        {
-            Emit($"   ⏳ Waiting for Google to finish processing {processingIds.Count} item(s) (this can take a minute)...");
-            while (processingIds.Count > 0 && sw.Elapsed < VideoProcessingWait)
+            // Brief retry for newly-created items not yet visible in batchGet (PermissionDenied is permanent and never polled).
+            var missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+            for (var attempt = 0; attempt < MaxMissingPolls && missingIds.Count > 0; attempt++)
             {
-                await Task.Delay(VideoPollInterval, ct);
-                var again = await _photos.VerifyAsync(processingIds, ct);
+                await Task.Delay(MissingPollInterval, ct);
+                var again = await _photos.VerifyAsync(missingIds, ct);
                 foreach (var v in again) results[v.MediaItemId] = v;
-                processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
+                missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
             }
+
+            // Videos take longer to transcode; poll Processing items up to VideoProcessingWait.
+            var sw = Stopwatch.StartNew();
+            var processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
+            if (processingIds.Count > 0)
+            {
+                Emit($"   ⏳ Waiting for Google to finish processing {processingIds.Count} item(s) (this can take a minute)...");
+                while (processingIds.Count > 0 && sw.Elapsed < VideoProcessingWait)
+                {
+                    await Task.Delay(VideoPollInterval, ct);
+                    var again = await _photos.VerifyAsync(processingIds, ct);
+                    foreach (var v in again) results[v.MediaItemId] = v;
+                    processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
+                }
+            }
+        }
+        catch (Exception ex) when (IsNonFatal(ex, ct))
+        {
+            _log.Warning(ex, "Verification failed for {Count} created item(s)", created.Count);
+            Emit($"   ❌ Verification failed for {created.Count} item(s): {ex.Message}");
+            foreach (var (item, _, albumTitle) in created)
+                Complete(fr, tracker, new FileResult(item.File.PathDisplay, folder.FolderPath, albumTitle,
+                    FileOutcome.Failed, $"Verification failed (original preserved): {ex.Message}", item.File.Size));
+            return;
         }
 
         foreach (var (item, mediaId, albumTitle) in created)
@@ -432,15 +504,26 @@ public sealed class MigrationEngine
                 {
                     detail += "; original kept until Google finishes processing the video (run again later to remove it)";
                 }
-                else if (await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, item.Rev, ct))
-                {
-                    deleted = true;
-                    _store.MarkDeleted(file.PathLower);
-                    detail += "; deleted from Dropbox";
-                }
                 else
                 {
-                    detail += "; NOT deleted from Dropbox because the file changed after it was downloaded";
+                    try
+                    {
+                        if (await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, item.Rev, ct))
+                        {
+                            deleted = true;
+                            _store.MarkDeleted(file.PathLower);
+                            detail += "; deleted from Dropbox";
+                        }
+                        else
+                        {
+                            detail += "; NOT deleted from Dropbox because the file changed after it was downloaded";
+                        }
+                    }
+                    catch (Exception ex) when (IsNonFatal(ex, ct))
+                    {
+                        _log.Warning(ex, "Failed deleting original {Path} from Dropbox", file.PathDisplay);
+                        detail += $"; NOT deleted from Dropbox ({ex.Message})";
+                    }
                 }
             }
 
