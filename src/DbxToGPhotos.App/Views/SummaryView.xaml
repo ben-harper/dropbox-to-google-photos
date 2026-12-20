@@ -1,0 +1,87 @@
+<Page x:Class="DbxToGPhotos.App.Views.SummaryView" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:local="clr-namespace:DbxToGPhotos.App"
+      Title="Summary">
+
+    <Page.Resources>
+        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
+    </Page.Resources>
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="Migration Summary" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+        <ui:InfoBar Grid.Row="1" Title="{Binding StatusTitle}" Message="{Binding StatusMessage}" 
+                    Severity="{Binding StatusSeverity}" Margin="0,0,0,16" IsOpen="True"/>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <ui:Card Grid.Column="0" VerticalAlignment="Top" Margin="0,0,16,0">
+                <StackPanel>
+                    <TextBlock Text="Results" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    
+                    <TextBlock Text="Migrated:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding MigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+
+                    <TextBlock Text="Already in Google Photos:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding AlreadyMigratedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+                    
+                    <TextBlock Text="Skipped (unsupported):" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding SkippedCount}" FontWeight="Medium" Margin="0,0,0,8"/>
+                    
+                    <TextBlock Text="Failed:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding FailedCount}" FontWeight="Medium" Foreground="Red" Margin="0,0,0,16"/>
+
+                    <TextBlock Text="Data Uploaded:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding UploadedSize}" FontWeight="Medium" Margin="0,0,0,8"/>
+
+                    <TextBlock Text="Albums Created:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding AlbumsCreated}" FontWeight="Medium" Margin="0,0,0,16"/>
+
+                    <TextBlock Text="Time Taken:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="{Binding TimeTaken}" FontWeight="Medium" Margin="0,0,0,16"/>
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Grid.Column="1">
+                <StackPanel>
+                    <TextBlock Text="Failed Files" FontWeight="SemiBold" Margin="0,0,0,12"
+                               Visibility="{Binding HasFailures, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    
+                    <ui:DataGrid ItemsSource="{Binding FailedFiles}" AutoGenerateColumns="False" 
+                                 CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                 Visibility="{Binding HasFailures, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                 MaxHeight="300" Margin="0,0,0,16">
+                        <ui:DataGrid.Columns>
+                            <DataGridTextColumn Header="File" Binding="{Binding Path}" Width="*" />
+                            <DataGridTextColumn Header="Error" Binding="{Binding Detail}" Width="2*" />
+                        </ui:DataGrid.Columns>
+                    </ui:DataGrid>
+
+                    <TextBlock Text="All files migrated successfully!" FontSize="16" Foreground="Green"
+                               Visibility="{Binding HasFailures, Converter={StaticResource InverseBooleanConverter}}"
+                               HorizontalAlignment="Center" Margin="0,40,0,0"/>
+                </StackPanel>
+            </ui:Card>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <ui:Button Content="Open Logs Folder" Command="{Binding OpenLogsCommand}" Margin="0,0,16,0" />
+            <ui:Button Content="Finish" Appearance="Primary" Click="Finish_Click" />
+        </StackPanel>
+    </Grid>
+</Page>

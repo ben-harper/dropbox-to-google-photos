@@ -1,0 +1,25 @@
+<ui:FluentWindow x:Class="DbxToGPhotos.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:local="clr-namespace:DbxToGPhotos.App"
+        Title="Dropbox to Google Photos" Height="700" Width="900" MinHeight="500" MinWidth="700" ResizeMode="CanResize"
+        WindowBackdropType="Mica"
+        ExtendsContentIntoTitleBar="True"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Custom TitleBar using WPF-UI -->
+        <ui:TitleBar Title="Dropbox to Google Photos" Grid.Row="0" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+
+        <Frame x:Name="RootFrame" Grid.Row="1" NavigationUIVisibility="Hidden"
+               TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+    </Grid>
+
+</ui:FluentWindow>

@@ -1,0 +1,63 @@
+<Page x:Class="DbxToGPhotos.App.Views.OptionsView" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:vm="clr-namespace:DbxToGPhotos.App.ViewModels"
+      Title="Options">
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="Migration Options" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12" />
+        <TextBlock Text="{Binding TotalSummary}" Grid.Row="1" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,24" FontSize="16" />
+
+        <StackPanel Grid.Row="2" MaxWidth="600" HorizontalAlignment="Left">
+            
+            <ui:Card Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Mode" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    
+                    <RadioButton Content="Copy (Safe)" IsChecked="{Binding IsCopy}" Margin="0,0,0,8"/>
+                    <TextBlock Text="Uploads files to Google Photos and leaves the originals in Dropbox." 
+                               Margin="24,0,0,12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                    <RadioButton Content="Move (Destructive)" IsChecked="{Binding IsMove}" Margin="0,0,0,8" Foreground="Red"/>
+                    <TextBlock Text="Uploads files to Google Photos and DELETES the originals from Dropbox after verifying the upload." 
+                               Margin="24,0,0,12" Foreground="Red" TextWrapping="Wrap"/>
+                               
+                    <RadioButton Content="Dry Run" IsChecked="{Binding IsDryRun}" Margin="0,0,0,8"/>
+                    <TextBlock Text="Doesn't upload or delete anything. Just calculates what would happen and generates a report." 
+                               Margin="24,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card>
+                <StackPanel>
+                    <TextBlock Text="Settings" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                    
+                    <CheckBox Content="Skip files that were already migrated in a previous run" 
+                              IsChecked="{Binding SkipAlreadyMigrated}" Margin="0,0,0,12"/>
+
+                    <TextBlock Text="Concurrent uploads (1-8):" Margin="0,0,0,4"/>
+                    <ui:NumberBox Value="{Binding Parallelism}" Minimum="1" Maximum="8" Margin="0,0,0,12" Width="120" HorizontalAlignment="Left"/>
+
+                    <TextBlock Text="Year album format (use {year}):" Margin="0,0,0,4"/>
+                    <ui:TextBox Text="{Binding YearAlbumFormat}" Margin="0,0,0,0" Width="250" HorizontalAlignment="Left"/>
+                    <TextBlock Text="For files in the Dropbox root or Camera Uploads folder without a subfolder." 
+                               Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12"/>
+                </StackPanel>
+            </ui:Card>
+            
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <ui:Button Content="Back" Margin="0,0,8,0" Click="Back_Click" />
+            <ui:Button Content="Start Migration" Appearance="Primary" Click="Start_Click" />
+        </StackPanel>
+    </Grid>
+</Page>

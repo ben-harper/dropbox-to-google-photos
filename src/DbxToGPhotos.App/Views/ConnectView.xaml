@@ -1,0 +1,132 @@
+<Page x:Class="DbxToGPhotos.App.Views.ConnectView" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:vm="clr-namespace:DbxToGPhotos.App.ViewModels"
+      xmlns:local="clr-namespace:DbxToGPhotos.App"
+      Title="Connect">
+
+    <Page.DataContext>
+        <vm:ConnectViewModel x:Name="ViewModel"/>
+    </Page.DataContext>
+
+    <Page.Resources>
+        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+        <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+    </Page.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Margin="24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,16">
+            <TextBlock Text="Connect Your Accounts" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,8" />
+            <TextBlock Text="To migrate your photos, you need to provide API keys for both Dropbox and Google Photos. This ensures the migration runs directly on your machine without third-party servers." 
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+            
+            <Expander Header="How to create these API keys (Step-by-Step Instructions)" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                        <TextBlock Text="Dropbox Setup:" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                            <Run Text="1. Go to the Dropbox App Console using the link below."/><LineBreak/>
+                            <Run Text="2. Click 'Create app'. Select 'Scoped access' and 'Full Dropbox'."/><LineBreak/>
+                            <Run Text="3. Go to the "/><Run FontWeight="SemiBold" Text="Permissions"/><Run Text=" tab and check:"/><LineBreak/>
+                            <Run Text="   • account_info.read"/><LineBreak/>
+                            <Run Text="   • files.metadata.read"/><LineBreak/>
+                            <Run Text="   • files.content.read"/><LineBreak/>
+                            <Run Text="   • files.content.write"/><LineBreak/>
+                            <Run Text="   Click 'Submit' at the bottom."/><LineBreak/>
+                            <Run Text="4. Go back to the "/><Run FontWeight="SemiBold" Text="Settings"/><Run Text=" tab."/><LineBreak/>
+                            <Run Text="5. Under 'OAuth 2 > Redirect URIs', add exact URL: "/><Run FontWeight="SemiBold" Text="http://127.0.0.1:53682/dropbox-auth/"/><LineBreak/>
+                            <Run Text="6. Copy the 'App key' from that page into the box below."/>
+                        </TextBlock>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Google Photos Setup:" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                            <Run Text="1. Go to the Google Cloud Console using the link below."/><LineBreak/>
+                            <Run Text="2. Create a new Project."/><LineBreak/>
+                            <Run Text="3. Go to 'APIs &amp; Services' > 'Library', search for "/><Run FontWeight="SemiBold" Text="Photos Library API"/><Run Text=" and click Enable."/><LineBreak/>
+                            <Run Text="4. Go to 'APIs &amp; Services' > 'OAuth consent screen'. Choose 'External', fill in your email, and add your email under 'Test users'."/><LineBreak/>
+                            <Run Text="5. Go to 'APIs &amp; Services' > 'Credentials'."/><LineBreak/>
+                            <Run Text="6. Click 'Create Credentials' > 'OAuth client ID'."/><LineBreak/>
+                            <Run Text="7. Choose "/><Run FontWeight="SemiBold" Text="Desktop app"/><Run Text=" as the Application type."/><LineBreak/>
+                            <Run Text="8. Copy the Client ID and Client Secret into the boxes below."/>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+            </Expander>
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" MaxWidth="750" HorizontalAlignment="Left" Width="750">
+            
+            <ui:InfoBar Title="Error" Message="{Binding ErrorMessage}" Severity="Error" 
+                        IsOpen="{Binding ErrorMessage, Converter={StaticResource StringNotEmptyToVisibilityConverter}, ConverterParameter=invert}" 
+                        Margin="0,0,0,16"/>
+
+            <!-- Dropbox Card -->
+            <ui:Card Margin="0,0,0,16" HorizontalAlignment="Stretch">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Dropbox" FontSize="18" FontWeight="SemiBold"/>
+                        <ui:HyperlinkButton Grid.Column="1" Content="Get Key (App Console)" NavigateUri="https://www.dropbox.com/developers/apps" HorizontalAlignment="Right" Padding="0"/>
+                    </Grid>
+
+                    <TextBlock Text="{Binding DropboxStatus}" Margin="0,0,0,12" 
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    
+                    <ui:TextBox PlaceholderText="App Key" Text="{Binding DropboxAppKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    
+                    <ui:Button Content="Connect Dropbox" Command="{Binding ConnectDropboxCommand}" 
+                               Appearance="Primary" HorizontalAlignment="Left" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                </StackPanel>
+            </ui:Card>
+
+            <!-- Google Photos Card -->
+            <ui:Card HorizontalAlignment="Stretch">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Google Photos" FontSize="18" FontWeight="SemiBold"/>
+                        <ui:HyperlinkButton Grid.Column="1" Content="Get Credentials (GCP Console)" NavigateUri="https://console.cloud.google.com/apis/credentials" HorizontalAlignment="Right" Padding="0"/>
+                    </Grid>
+                    
+                    <TextBlock Text="{Binding GoogleStatus}" Margin="0,0,0,12" 
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    
+                    <ui:TextBox PlaceholderText="Client ID" Text="{Binding GoogleClientId, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    <ui:TextBox PlaceholderText="Client Secret" Text="{Binding GoogleClientSecret, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
+                    
+                    <ui:Button Content="Connect Google Photos" Command="{Binding ConnectGoogleCommand}" 
+                               Appearance="Primary" HorizontalAlignment="Left" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                </StackPanel>
+            </ui:Card>
+            
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+            <ui:ProgressRing IsIndeterminate="True" Visibility="{Binding IsConnecting, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,16,0"/>
+            <ui:Button Content="Next" Appearance="Primary" Click="Next_Click" IsEnabled="{Binding IsFullyConnected}" />
+        </StackPanel>
+    </Grid>
+    </ScrollViewer>
+</Page>

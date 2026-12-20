@@ -1,0 +1,484 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using DbxToGPhotos.Core.Metadata;
+using DbxToGPhotos.Core.Models;
+using DbxToGPhotos.Core.Naming;
+using DbxToGPhotos.Core.Services;
+using DbxToGPhotos.Core.State;
+using Serilog;
+
+namespace DbxToGPhotos.Core.Migration;
+
+/// <summary>
+/// Migrates folders one at a time. For each chunk of files:
+/// download → read date → upload bytes → create items in album → read back from Google → record → (Move) delete original.
+/// An original is only ever deleted after its own Google item has been verified, and only if it is unchanged in Dropbox.
+/// </summary>
+public sealed class MigrationEngine
+{
+    public const int AlbumItemLimit = 20_000;
+    internal int ChunkSize { get; set; } = 20;
+    internal TimeSpan VideoProcessingWait { get; set; } = TimeSpan.FromMinutes(2);
+    internal TimeSpan VideoPollInterval { get; set; } = TimeSpan.FromSeconds(10);
+
+    private readonly IDropboxService _dropbox;
+    private readonly IGooglePhotosService _photos;
+    private readonly StateStore _store;
+    private readonly IMediaDateReader _dateReader;
+    private readonly ILogger _log;
+    private readonly string _tempDir;
+
+    private CancellationTokenSource _stopCts = new();
+    private Dictionary<string, GoogleAlbum> _appAlbums = new();
+
+    /// <summary>Human-readable activity log for the UI.</summary>
+    public event Action<string>? Log;
+
+    public PauseController Pause { get; } = new();
+
+    public MigrationEngine(IDropboxService dropbox, IGooglePhotosService photos, StateStore store,
+        IMediaDateReader dateReader, ILogger log, string tempDir)
+    {
+        _dropbox = dropbox;
+        _photos = photos;
+        _store = store;
+        _dateReader = dateReader;
+        _log = log;
+        _tempDir = tempDir;
+    }
+
+    /// <summary>Soft cancel: files already in flight are finished (and verified); no new files are started.</summary>
+    public void RequestStop()
+    {
+        _stopCts.Cancel();
+        Pause.Resume();
+    }
+
+    public bool StopRequested => _stopCts.IsCancellationRequested;
+
+    /// <param name="hardCancel">Aborts immediately (e.g. app closing). Prefer <see cref="RequestStop"/>.</param>
+    public async Task<MigrationReport> RunAsync(MigrationPlan plan, MigrationOptions options,
+        IProgress<MigrationProgress>? progress, CancellationToken hardCancel)
+    {
+        _stopCts = new CancellationTokenSource();
+        var report = new MigrationReport { Options = options };
+        var tracker = new ProgressTracker(plan, progress);
+        var namer = new AlbumNamer(options.CameraUploadsPath, options.YearAlbumFormat);
+
+        Emit($"Starting {(options.DryRun ? "DRY RUN" : options.Move ? "MOVE" : "COPY")} of {plan.TotalFiles:N0} files in {plan.Folders.Count:N0} folders");
+
+        try
+        {
+            if (!options.DryRun)
+            {
+                var albums = await _photos.ListAppAlbumsAsync(hardCancel);
+                _appAlbums = albums.GroupBy(a => a.Title).ToDictionary(g => g.Key, g => g.First());
+            }
+
+            for (var i = 0; i < plan.Folders.Count; i++)
+            {
+                var folder = plan.Folders[i];
+                var folderReport = new FolderReport { FolderPath = folder.FolderPath };
+                report.Folders.Add(folderReport);
+
+                if (StopRequested)
+                {
+                    MarkNotStarted(folder.Files, folderReport, tracker, "Migration was cancelled");
+                    continue;
+                }
+
+                tracker.StartFolder(i, folder);
+                Emit($"📁 Folder {i + 1}/{plan.Folders.Count}: {DisplayFolder(folder.FolderPath)} ({folder.Files.Count} files)");
+                await MigrateFolderAsync(folder, folderReport, namer, options, report, tracker, hardCancel);
+                Emit($"   Done: {folderReport.Succeeded} ok, {folderReport.Skipped} skipped, {folderReport.Failed} failed");
+            }
+
+            report.StopReason = StopRequested ? StopReason.Cancelled : StopReason.Completed;
+        }
+        catch (QuotaExceededException ex)
+        {
+            report.StopReason = StopReason.QuotaExceeded;
+            report.StopMessage = ex.Message + " Resume the migration tomorrow — files already migrated will be skipped.";
+            Emit("⏸ " + report.StopMessage);
+        }
+        catch (AuthExpiredException ex)
+        {
+            report.StopReason = StopReason.AuthExpired;
+            report.StopMessage = ex.Message;
+            Emit("⏸ " + ex.Message);
+        }
+        catch (OperationCanceledException) when (hardCancel.IsCancellationRequested)
+        {
+            report.StopReason = StopReason.Cancelled;
+            report.StopMessage = "Aborted.";
+        }
+        catch (Exception ex)
+        {
+            report.StopReason = StopReason.Error;
+            report.StopMessage = ex.Message;
+            _log.Error(ex, "Migration failed");
+            Emit("❌ Unexpected error: " + ex.Message);
+        }
+        finally
+        {
+            report.Finished = DateTime.Now;
+            // Anything in the plan that never got a result is "not started".
+            foreach (var (folder, fr) in plan.Folders.Zip(report.Folders))
+            {
+                var done = fr.Files.Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                MarkNotStarted(folder.Files.Where(f => !done.Contains(f.PathDisplay)), fr, tracker,
+                    report.StopMessage ?? "Migration was cancelled");
+            }
+        }
+
+        tracker.Publish(force: true);
+
+        var successCount = options.DryRun ? report.Count(FileOutcome.Planned) : 
+            (report.Count(FileOutcome.Migrated) + report.Count(FileOutcome.AlreadyMigrated) + report.Count(FileOutcome.AddedToAlbum));
+            
+        Emit($"Finished: {report.StopReason}. {successCount:N0} {(options.DryRun ? "planned" : "migrated/skipped (already done)")}, " +
+             $"{report.Count(FileOutcome.Failed):N0} failed, {report.Count(FileOutcome.Skipped):N0} un-uploadable.");
+        return report;
+    }
+
+    // ------------------------------------------------------------------------------------
+
+    private async Task MigrateFolderAsync(PlannedFolder folder, FolderReport fr, AlbumNamer namer,
+        MigrationOptions options, MigrationReport report, ProgressTracker tracker, CancellationToken ct)
+    {
+        var pending = new List<DropboxFile>();
+
+        foreach (var file in folder.Files)
+        {
+            var skip = MediaTypes.SkipReason(file);
+            if (skip is not null)
+            {
+                Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, null, FileOutcome.Skipped, skip, file.Size));
+                continue;
+            }
+
+            if (options.SkipAlreadyMigrated && await HandleAlreadyMigratedAsync(file, folder, fr, namer, options, report, tracker, ct))
+                continue;
+
+            pending.Add(file);
+        }
+
+        if (options.DryRun)
+        {
+            foreach (var file in pending)
+            {
+                var album = folder.AlbumOverride ?? namer.AlbumFor(folder.FolderPath, DateResolver.Resolve(file, null).Date);
+                fr.Albums.Add(album);
+                var exists = _store.GetAlbum(album) is not null;
+                Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, album, FileOutcome.Planned,
+                    $"Would upload to {(exists ? "" : "new ")}album '{album}'{(options.Move ? " then delete from Dropbox" : "")}", file.Size));
+            }
+            tracker.Publish(force: true);
+            return;
+        }
+
+        foreach (var chunk in pending.Chunk(ChunkSize))
+        {
+            await Pause.WaitIfPausedAsync(ct);
+            if (StopRequested)
+            {
+                MarkNotStarted(chunk, fr, tracker, "Migration was cancelled");
+                continue;
+            }
+            await ProcessChunkAsync(chunk, folder, fr, namer, options, report, tracker, ct);
+        }
+    }
+
+    /// <summary>Returns true if the file was already migrated by an earlier run and needs no upload.</summary>
+    private async Task<bool> HandleAlreadyMigratedAsync(DropboxFile file, PlannedFolder folder, FolderReport fr, AlbumNamer namer,
+        MigrationOptions options, MigrationReport report, ProgressTracker tracker, CancellationToken ct)
+    {
+        var records = _store.FindByHash(Key(file));
+        if (records.Count == 0) return false;
+
+        var samePath = records.FirstOrDefault(r => string.Equals(r.DropboxPath, file.PathLower, StringComparison.Ordinal));
+        var album = folder.AlbumOverride
+                    ?? namer.FolderAlbum(folder.FolderPath)
+                    ?? samePath?.AlbumTitle
+                    ?? namer.YearAlbum(DateResolver.Resolve(file, null).Date.Year);
+        fr.Albums.Add(album);
+
+        var inAlbum = records.FirstOrDefault(r => r.AlbumTitle == album);
+        var outcome = FileOutcome.AlreadyMigrated;
+        var detail = $"Already in '{album}' from an earlier run";
+        var record = inAlbum ?? records[0];
+
+        if (inAlbum is null)
+        {
+            if (options.DryRun)
+            {
+                outcome = FileOutcome.Planned;
+                detail = $"Identical file already uploaded; would add it to album '{album}'";
+            }
+            else
+            {
+                // Same bytes already in Google Photos (e.g. a duplicate in another folder): reuse it, don't upload twice.
+                var target = await EnsureAlbumAsync(album, 1, report, ct);
+                await _photos.AddToAlbumAsync(target.AlbumId, [record.MediaItemId], ct);
+                _store.AddToAlbumCount(target.Title, 1);
+                _store.RecordMigrated(record with { DropboxPath = file.PathLower, AlbumTitle = album, DeletedFromDropbox = false });
+                outcome = FileOutcome.AddedToAlbum;
+                detail = $"Identical file already uploaded; added to album '{album}'";
+                Emit($"   ➕ {file.Name} → {album} (duplicate content, reused)");
+            }
+        }
+
+        var deleted = false;
+        if (options.Move && !options.DryRun)
+        {
+            var state = record.State;
+            if (state == MigratedState.Processing)
+            {
+                var check = await _photos.VerifyAsync([record.MediaItemId], ct);
+                if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                {
+                    _store.MarkVerified(record.MediaItemId);
+                    state = MigratedState.Verified;
+                }
+            }
+            if (state == MigratedState.Verified)
+            {
+                deleted = await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, file.Rev, ct);
+                if (deleted) _store.MarkDeleted(file.PathLower);
+                else detail += "; NOT deleted (file changed in Dropbox)";
+            }
+            else
+            {
+                detail += "; original kept (Google is still processing the video)";
+            }
+        }
+
+        Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, album, outcome, detail, file.Size, deleted));
+        return true;
+    }
+
+    private sealed record Uploaded(DropboxFile File, string Rev, string Album, string Token);
+
+    private async Task ProcessChunkAsync(DropboxFile[] chunk, PlannedFolder folder, FolderReport fr, AlbumNamer namer,
+        MigrationOptions options, MigrationReport report, ProgressTracker tracker, CancellationToken ct)
+    {
+        var uploaded = new ConcurrentBag<Uploaded>();
+        Exception? fatal = null;
+
+        // Phase 1: download + upload bytes, several files at a time.
+        await Parallel.ForEachAsync(chunk, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(options.Parallelism, 1, 8), CancellationToken = ct },
+            async (file, token) =>
+            {
+                await Pause.WaitIfPausedAsync(token);
+                if (StopRequested || fatal is not null)
+                {
+                    Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, null, FileOutcome.NotStarted, "Migration was stopped", file.Size));
+                    return;
+                }
+
+                var temp = Path.Combine(_tempDir, Guid.NewGuid().ToString("N") + Path.GetExtension(file.Name));
+                var bytes = tracker.BeginFile(file);
+                try
+                {
+                    var rev = await _dropbox.DownloadAsync(file.PathDisplay, temp, new SyncProgress<long>(b => bytes.Download(b)), token);
+                    var (date, source) = DateResolver.Resolve(file, _dateReader.ReadTakenDate(temp));
+                    var album = folder.AlbumOverride ?? namer.AlbumFor(folder.FolderPath, date);
+                    var uploadToken = await _photos.UploadAsync(temp, file.Name, MediaTypes.MimeType(file.Name),
+                        new SyncProgress<long>(b => bytes.Upload(b)), token);
+                    uploaded.Add(new Uploaded(file, rev, album, uploadToken));
+                    _log.Debug("Uploaded {Path} (date {Date:d} from {Source}) for album {Album}", file.PathDisplay, date, source, album);
+                }
+                catch (Exception ex) when (ex is QuotaExceededException or AuthExpiredException)
+                {
+                    Interlocked.CompareExchange(ref fatal, ex, null);
+                    Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, null, FileOutcome.NotStarted, ex.Message, file.Size));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+                {
+                    _log.Warning(ex, "Failed {Path}", file.PathDisplay);
+                    Emit($"   ❌ {file.Name}: {ex.Message}");
+                    Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, null, FileOutcome.Failed, ex.Message, file.Size));
+                }
+                finally
+                {
+                    TryDelete(temp);
+                }
+            });
+
+        // Phase 2: create the media items in their albums (still done after a stop so finished uploads aren't wasted).
+        var created = new List<(Uploaded Item, string MediaItemId, string AlbumTitle)>();
+        foreach (var group in uploaded.GroupBy(u => u.Album))
+        {
+            var items = group.ToList();
+            var album = await EnsureAlbumAsync(group.Key, items.Count, report, ct);
+            fr.Albums.Add(album.Title);
+
+            foreach (var batch in items.Chunk(50))
+            {
+                var results = await _photos.BatchCreateAsync(album.AlbumId,
+                    batch.Select(u => new NewMediaItem(u.Token, u.File.Name)).ToList(), ct);
+                var ok = 0;
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    var r = results[i];
+                    if (r.Error is null && r.MediaItemId is not null)
+                    {
+                        created.Add((batch[i], r.MediaItemId, album.Title));
+                        ok++;
+                    }
+                    else
+                    {
+                        Emit($"   ❌ {batch[i].File.Name}: Google rejected the file: {r.Error}");
+                        Complete(fr, tracker, new FileResult(batch[i].File.PathDisplay, folder.FolderPath, album.Title,
+                            FileOutcome.Failed, $"Google rejected the file: {r.Error}", batch[i].File.Size));
+                    }
+                }
+                _store.AddToAlbumCount(album.Title, ok);
+            }
+        }
+
+        // Phase 3: read every item back from Google before counting it as migrated / deleting the original.
+        if (created.Count > 0)
+            await VerifyAndFinishAsync(created, folder, fr, options, tracker, ct);
+
+        if (fatal is not null) throw fatal;
+    }
+
+    private async Task VerifyAndFinishAsync(List<(Uploaded Item, string MediaItemId, string AlbumTitle)> created,
+        PlannedFolder folder, FolderReport fr, MigrationOptions options, ProgressTracker tracker, CancellationToken ct)
+    {
+        var results = (await _photos.VerifyAsync(created.Select(c => c.MediaItemId).ToList(), ct))
+            .ToDictionary(v => v.MediaItemId);
+
+        // Media items may take a few seconds to appear in batchGet, and videos take time to process.
+        var sw = Stopwatch.StartNew();
+        var pendingIds = results.Values.Where(v => v.State is VerifyState.Processing or VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+        if (pendingIds.Count > 0)
+        {
+            Emit($"   ⏳ Waiting for Google to finish processing {pendingIds.Count} items (this can take a minute)...");
+            while (pendingIds.Count > 0 && sw.Elapsed < VideoProcessingWait)
+            {
+                await Task.Delay(VideoPollInterval, ct);
+                var again = await _photos.VerifyAsync(pendingIds, ct);
+                foreach (var v in again) results[v.MediaItemId] = v;
+                pendingIds = results.Values.Where(v => v.State is VerifyState.Processing or VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+            }
+        }
+
+        foreach (var (item, mediaId, albumTitle) in created)
+        {
+            var file = item.File;
+            results.TryGetValue(mediaId, out var v);
+
+            if (v is null || v.State == VerifyState.Failed)
+            {
+                var why = "Google failed to process the video";
+                Emit($"   ❌ {file.Name}: {why}");
+                Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
+                continue;
+            }
+            if (v.FileName is not null && !string.Equals(v.FileName, file.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                var why = $"Verification mismatch: Google has '{v.FileName}'";
+                Emit($"   ❌ {file.Name}: {why}");
+                Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
+                continue;
+            }
+
+            var isMissing = v.State == VerifyState.Missing;
+            var ready = v.State == VerifyState.Ready || isMissing;
+            _store.RecordMigrated(new MigratedRecord(Key(file), file.PathLower, mediaId, albumTitle,
+                ready ? MigratedState.Verified : MigratedState.Processing, false));
+
+            var detail = isMissing ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
+            var deleted = false;
+            if (options.Move)
+            {
+                if (!ready)
+                {
+                    detail += "; original kept until Google finishes processing the video (run again later to remove it)";
+                }
+                else if (await _dropbox.DeleteIfUnchangedAsync(file.PathDisplay, item.Rev, ct))
+                {
+                    deleted = true;
+                    _store.MarkDeleted(file.PathLower);
+                    detail += "; deleted from Dropbox";
+                }
+                else
+                {
+                    detail += "; NOT deleted from Dropbox because the file changed after it was downloaded";
+                }
+            }
+
+            Emit($"   {(isMissing ? "⚠️" : "✅")} {file.Name} → {albumTitle}{(deleted ? " (moved)" : "")}{(isMissing ? " (Deduplicated)" : "")}");
+            Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, isMissing ? FileOutcome.Deduplicated : FileOutcome.Migrated, detail, file.Size, deleted));
+        }
+    }
+
+    /// <summary>Finds or creates an album with room for <paramref name="incoming"/> more items (splitting at 20,000).</summary>
+    private async Task<AlbumRecord> EnsureAlbumAsync(string baseTitle, int incoming, MigrationReport report, CancellationToken ct)
+    {
+        for (var index = 1; ; index++)
+        {
+            var title = AlbumNamer.OverflowTitle(baseTitle, index);
+            var rec = _store.GetAlbum(title);
+            if (rec is null)
+            {
+                if (_appAlbums.TryGetValue(title, out var existing))
+                {
+                    rec = new AlbumRecord(title, existing.Id, existing.ItemCount);
+                }
+                else
+                {
+                    var album = await _photos.CreateAlbumAsync(title, ct);
+                    rec = new AlbumRecord(title, album.Id, 0);
+                    _appAlbums[title] = album;
+                    lock (report.AlbumsCreated) report.AlbumsCreated.Add(title);
+                    Emit($"   🆕 Created album '{title}'");
+                }
+                _store.SaveAlbum(rec);
+            }
+            if (rec.ItemCount + incoming <= AlbumItemLimit) return rec;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------
+
+    private static string Key(DropboxFile f) => f.ContentHash ?? "path:" + f.PathLower;
+
+    private static string DisplayFolder(string path) => path.Length == 0 ? "/ (Dropbox root)" : path;
+
+    private void MarkNotStarted(IEnumerable<DropboxFile> files, FolderReport fr, ProgressTracker tracker, string why)
+    {
+        foreach (var f in files)
+            Complete(fr, tracker, new FileResult(f.PathDisplay, fr.FolderPath, null, FileOutcome.NotStarted, why, f.Size));
+    }
+
+    private static void Complete(FolderReport fr, ProgressTracker tracker, FileResult result)
+    {
+        lock (fr.Files)
+        {
+            if (!fr.SeenPaths.Add(result.Path)) return;
+            fr.Files.Add(result);
+        }
+        tracker.CompleteFile(result.Path, result.Size);
+    }
+
+    private void Emit(string message)
+    {
+        _log.Information(message);
+        Log?.Invoke(message);
+    }
+
+    private void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception ex) { _log.Warning(ex, "Could not delete temp file {Path}", path); }
+    }
+
+    /// <summary>IProgress that invokes synchronously (avoids flooding the thread pool for byte counters).</summary>
+    private sealed class SyncProgress<T>(Action<T> action) : IProgress<T>
+    {
+        public void Report(T value) => action(value);
+    }
+}

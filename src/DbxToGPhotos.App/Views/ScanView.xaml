@@ -1,0 +1,93 @@
+<Page x:Class="DbxToGPhotos.App.Views.ScanView" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:vm="clr-namespace:DbxToGPhotos.App.ViewModels"
+      xmlns:local="clr-namespace:DbxToGPhotos.App"
+      Title="Scan">
+
+    <Page.DataContext>
+        <vm:ScanViewModel x:Name="ViewModel"/>
+    </Page.DataContext>
+
+    <Page.Resources>
+        <local:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+        <local:InverseBooleanConverter x:Key="InverseBooleanConverter" />
+        <local:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+    </Page.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Margin="24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,24">
+                <TextBlock Text="Inventory Dropbox" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12" />
+                <TextBlock Text="We'll scan your Dropbox to find all photos and videos." 
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <ui:InfoBar Grid.Row="1" Title="Error" Message="{Binding ErrorText}" Severity="Error" 
+                        IsOpen="{Binding ErrorText, Converter={StaticResource StringNotEmptyToVisibilityConverter}, ConverterParameter=invert}" 
+                        Margin="0,0,0,16"/>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="200"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <ui:Card Grid.Column="0" VerticalAlignment="Top" Margin="0,0,16,0">
+                    <StackPanel>
+                        <TextBlock Text="Scan Progress" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        
+                        <TextBlock Text="Files scanned:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding FilesFound}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        
+                        <TextBlock Text="Media found:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding MediaFound}" FontWeight="Medium" Margin="0,0,0,8"/>
+                        
+                        <TextBlock Text="Total size:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="{Binding MediaSizeText}" FontWeight="Medium" Margin="0,0,0,16"/>
+
+                        <ui:Button Content="Start Scan" Appearance="Primary" Click="Start_Click" 
+                                   Visibility="{Binding IsScanning, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                                   HorizontalAlignment="Stretch"/>
+                        <ui:Button Content="Cancel" Command="{Binding CancelCommand}" 
+                                   Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   HorizontalAlignment="Stretch"/>
+                </StackPanel>
+            </ui:Card>
+
+            <ui:DataGrid Grid.Column="1" ItemsSource="{Binding Folders}" AutoGenerateColumns="False" 
+                         CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                         HeadersVisibility="Column">
+                <ui:DataGrid.Columns>
+                    <DataGridTemplateColumn Header="Select">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
+                    <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="*" />
+                    <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="*" />
+                    <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="2*" />
+                </ui:DataGrid.Columns>
+            </ui:DataGrid>
+        </Grid>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <ui:Button Content="Back" Margin="0,0,8,0" Click="Back_Click" />
+            <ui:Button Content="Next" Appearance="Primary" Click="Next_Click" />
+        </StackPanel>
+    </Grid>
+    </ScrollViewer>
+</Page>
