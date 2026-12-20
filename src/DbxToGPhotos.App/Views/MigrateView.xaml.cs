@@ -31,6 +31,12 @@ public partial class MigrateView : Page
         await ViewModel.StartAsync();
     }
 
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        var window = (MainWindow)Window.GetWindow(this)!;
+        if (window.RootFrame.CanGoBack) window.RootFrame.GoBack();
+    }
+
     private void Summary_Click(object sender, RoutedEventArgs e)
     {
         if (ViewModel.Report == null) return;

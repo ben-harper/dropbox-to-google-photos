@@ -58,9 +58,15 @@ public partial class MigrateViewModel : ObservableObject
 
         try
         {
-            var gCreds = await GoogleAuth.TryLoadAsync(_settings.GoogleClientId, _settings.GoogleClientSecret!, _hardCancel.Token);
-            using var gp = new GooglePhotosService(gCreds!, Log.Logger);
-            using var dbx = new DropboxService(_settings.DropboxRefreshToken!, _settings.DropboxAppKey, Log.Logger);
+            if (string.IsNullOrWhiteSpace(_settings.DropboxRefreshToken))
+                throw new AuthExpiredException("Dropbox");
+
+            var gCreds = await GoogleAuth.TryLoadAsync(_settings.GoogleClientId, _settings.GoogleClientSecret ?? "", _hardCancel.Token);
+            if (gCreds is null)
+                throw new AuthExpiredException("Google Photos");
+
+            using var gp = new GooglePhotosService(gCreds, Log.Logger);
+            using var dbx = new DropboxService(_settings.DropboxRefreshToken, _settings.DropboxAppKey, Log.Logger);
             using var store = new StateStore(AppPaths.Database);
             var dateReader = new ExifDateReader();
 
@@ -88,10 +94,29 @@ public partial class MigrateViewModel : ObservableObject
 
             Report = await _engine.RunAsync(plan, _options, progress, _hardCancel.Token);
         }
+        catch (AuthExpiredException ex)
+        {
+            Log.Warning(ex, "Credentials missing or expired before migration start");
+            OnLog($"⏸ {ex.Message}");
+            Report = new MigrationReport
+            {
+                Options = _options,
+                Finished = DateTime.Now,
+                StopReason = StopReason.AuthExpired,
+                StopMessage = ex.Message,
+            };
+        }
         catch (Exception ex)
         {
             Log.Error(ex, "Migration failed completely");
             OnLog($"CRITICAL ERROR: {ex.Message}");
+            Report ??= new MigrationReport
+            {
+                Options = _options,
+                Finished = DateTime.Now,
+                StopReason = StopReason.Error,
+                StopMessage = ex.Message,
+            };
         }
         finally
         {

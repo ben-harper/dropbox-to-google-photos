@@ -15,8 +15,8 @@ public partial class ConnectViewModel : ObservableObject
     [ObservableProperty] private string _googleClientId = "";
     [ObservableProperty] private string _googleClientSecret = "";
     
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFullyConnected))] private string _dropboxStatus = "Not connected";
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFullyConnected))] private string _googleStatus = "Not connected";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFullyConnected)), NotifyPropertyChangedFor(nameof(IsDropboxConnected))] private string _dropboxStatus = "Not connected";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsFullyConnected)), NotifyPropertyChangedFor(nameof(IsGoogleConnected))] private string _googleStatus = "Not connected";
     
     [ObservableProperty] private bool _isConnecting;
     [ObservableProperty] private string _errorMessage = "";
@@ -110,6 +110,8 @@ public partial class ConnectViewModel : ObservableObject
         ErrorMessage = "";
         try
         {
+            // Clear any cached/expired token so clicking Connect always runs a fresh OAuth sign-in.
+            await GoogleAuth.SignOutAsync();
             var creds = await GoogleAuth.SignInAsync(GoogleClientId, GoogleClientSecret, CancellationToken.None);
             _settings.GoogleClientId = GoogleClientId;
             _settings.GoogleClientSecret = GoogleClientSecret;
@@ -130,6 +132,24 @@ public partial class ConnectViewModel : ObservableObject
         }
     }
 
-    public bool IsFullyConnected => 
-        DropboxStatus.StartsWith("Connected") && GoogleStatus.StartsWith("Connected");
+    [RelayCommand]
+    private void DisconnectDropbox()
+    {
+        _settings.DropboxRefreshToken = null;
+        _settings.Save();
+        DropboxStatus = "Not connected";
+        ErrorMessage = "";
+    }
+
+    [RelayCommand]
+    private async Task DisconnectGoogleAsync()
+    {
+        await GoogleAuth.SignOutAsync();
+        GoogleStatus = "Not connected";
+        ErrorMessage = "";
+    }
+
+    public bool IsDropboxConnected => DropboxStatus.StartsWith("Connected");
+    public bool IsGoogleConnected => GoogleStatus.StartsWith("Connected");
+    public bool IsFullyConnected => IsDropboxConnected && IsGoogleConnected;
 }

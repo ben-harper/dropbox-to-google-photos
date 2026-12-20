@@ -93,8 +93,13 @@
                     
                     <ui:TextBox PlaceholderText="App Key" Text="{Binding DropboxAppKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
                     
-                    <ui:Button Content="Connect Dropbox" Command="{Binding ConnectDropboxCommand}" 
-                               Appearance="Primary" HorizontalAlignment="Left" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button Content="Connect Dropbox" Command="{Binding ConnectDropboxCommand}" 
+                                   Appearance="Primary" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}" Margin="0,0,8,0"/>
+                        <ui:Button Content="Disconnect" Command="{Binding DisconnectDropboxCommand}"
+                                   Visibility="{Binding IsDropboxConnected, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                    </StackPanel>
                 </StackPanel>
             </ui:Card>
 
@@ -116,8 +121,13 @@
                     <ui:TextBox PlaceholderText="Client ID" Text="{Binding GoogleClientId, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
                     <ui:TextBox PlaceholderText="Client Secret" Text="{Binding GoogleClientSecret, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8"/>
                     
-                    <ui:Button Content="Connect Google Photos" Command="{Binding ConnectGoogleCommand}" 
-                               Appearance="Primary" HorizontalAlignment="Left" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button Content="Connect Google Photos" Command="{Binding ConnectGoogleCommand}" 
+                                   Appearance="Primary" IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}" Margin="0,0,8,0"/>
+                        <ui:Button Content="Disconnect" Command="{Binding DisconnectGoogleCommand}"
+                                   Visibility="{Binding IsGoogleConnected, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   IsEnabled="{Binding IsConnecting, Converter={StaticResource InverseBooleanConverter}}"/>
+                    </StackPanel>
                 </StackPanel>
             </ui:Card>
             

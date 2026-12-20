@@ -73,9 +73,11 @@
                 <ui:Button Content="Cancel" Command="{Binding CancelCommand}" Appearance="Danger" />
             </StackPanel>
 
-            <ui:Button Content="View Summary" Appearance="Primary" HorizontalAlignment="Right" 
-                       Visibility="{Binding IsFinished, Converter={StaticResource BooleanToVisibilityConverter}}"
-                       Click="Summary_Click" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                        Visibility="{Binding IsFinished, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ui:Button Content="Back" Click="Back_Click" Margin="0,0,8,0" />
+                <ui:Button Content="View Summary" Appearance="Primary" Click="Summary_Click" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Page>
