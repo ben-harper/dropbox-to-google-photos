@@ -20,6 +20,8 @@ public sealed class MigrationEngine
     internal int ChunkSize { get; set; } = 20;
     internal TimeSpan VideoProcessingWait { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan VideoPollInterval { get; set; } = TimeSpan.FromSeconds(10);
+    internal TimeSpan MissingPollInterval { get; set; } = TimeSpan.FromSeconds(3);
+    internal int MaxMissingPolls { get; set; } = 2;
 
     private readonly IDropboxService _dropbox;
     private readonly IGooglePhotosService _photos;
@@ -354,18 +356,28 @@ public sealed class MigrationEngine
         var results = (await _photos.VerifyAsync(created.Select(c => c.MediaItemId).ToList(), ct))
             .ToDictionary(v => v.MediaItemId);
 
-        // Media items may take a few seconds to appear in batchGet, and videos take time to process.
-        var sw = Stopwatch.StartNew();
-        var pendingIds = results.Values.Where(v => v.State is VerifyState.Processing or VerifyState.Missing).Select(v => v.MediaItemId).ToList();
-        if (pendingIds.Count > 0)
+        // Brief retry for newly-created items not yet visible in batchGet (PermissionDenied is permanent and never polled).
+        var missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+        for (var attempt = 0; attempt < MaxMissingPolls && missingIds.Count > 0; attempt++)
         {
-            Emit($"   ⏳ Waiting for Google to finish processing {pendingIds.Count} items (this can take a minute)...");
-            while (pendingIds.Count > 0 && sw.Elapsed < VideoProcessingWait)
+            await Task.Delay(MissingPollInterval, ct);
+            var again = await _photos.VerifyAsync(missingIds, ct);
+            foreach (var v in again) results[v.MediaItemId] = v;
+            missingIds = results.Values.Where(v => v.State == VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+        }
+
+        // Videos take longer to transcode; poll Processing items up to VideoProcessingWait.
+        var sw = Stopwatch.StartNew();
+        var processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
+        if (processingIds.Count > 0)
+        {
+            Emit($"   ⏳ Waiting for Google to finish processing {processingIds.Count} item(s) (this can take a minute)...");
+            while (processingIds.Count > 0 && sw.Elapsed < VideoProcessingWait)
             {
                 await Task.Delay(VideoPollInterval, ct);
-                var again = await _photos.VerifyAsync(pendingIds, ct);
+                var again = await _photos.VerifyAsync(processingIds, ct);
                 foreach (var v in again) results[v.MediaItemId] = v;
-                pendingIds = results.Values.Where(v => v.State is VerifyState.Processing or VerifyState.Missing).Select(v => v.MediaItemId).ToList();
+                processingIds = results.Values.Where(v => v.State == VerifyState.Processing).Select(v => v.MediaItemId).ToList();
             }
         }
 
