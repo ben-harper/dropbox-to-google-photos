@@ -32,6 +32,7 @@ public sealed class MigrationEngine
 
     private CancellationTokenSource _stopCts = new();
     private Dictionary<string, GoogleAlbum> _appAlbums = new();
+    private Dictionary<string, GoogleAlbum> _appAlbumsById = new();
 
     /// <summary>Human-readable activity log for the UI.</summary>
     public event Action<string>? Log;
@@ -75,6 +76,7 @@ public sealed class MigrationEngine
             {
                 var albums = await _photos.ListAppAlbumsAsync(hardCancel);
                 _appAlbums = albums.GroupBy(a => a.Title).ToDictionary(g => g.Key, g => g.First());
+                _appAlbumsById = albums.ToDictionary(a => a.Id);
             }
 
             for (var i = 0; i < plan.Folders.Count; i++)
@@ -563,6 +565,24 @@ public sealed class MigrationEngine
         {
             var title = AlbumNamer.OverflowTitle(baseTitle, index);
             var rec = _store.GetAlbum(title);
+            if (rec is not null)
+            {
+                if (_appAlbumsById.TryGetValue(rec.AlbumId, out var live))
+                {
+                    var syncedCount = Math.Max(rec.ItemCount, live.ItemCount);
+                    if (syncedCount != rec.ItemCount)
+                    {
+                        rec = rec with { ItemCount = syncedCount };
+                        _store.SaveAlbum(rec);
+                    }
+                }
+                else
+                {
+                    _log.Warning("Cached album '{Title}' ({AlbumId}) no longer exists in Google Photos; reconciling", title, rec.AlbumId);
+                    rec = null;
+                }
+            }
+
             if (rec is null)
             {
                 if (_appAlbums.TryGetValue(title, out var existing))
@@ -574,6 +594,7 @@ public sealed class MigrationEngine
                     var album = await _photos.CreateAlbumAsync(title, ct);
                     rec = new AlbumRecord(title, album.Id, 0);
                     _appAlbums[title] = album;
+                    _appAlbumsById[album.Id] = album;
                     lock (report.AlbumsCreated) report.AlbumsCreated.Add(title);
                     Emit($"   🆕 Created album '{title}'");
                 }
