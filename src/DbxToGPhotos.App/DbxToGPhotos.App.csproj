@@ -9,7 +9,7 @@
     <RootNamespace>DbxToGPhotos.App</RootNamespace>
     <AssemblyName>DropboxToGooglePhotos</AssemblyName>
     <Product>Dropbox to Google Photos</Product>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>

@@ -137,6 +137,7 @@ public partial class ConnectViewModel : ObservableObject
     {
         _settings.DropboxRefreshToken = null;
         _settings.Save();
+        Core.Inventory.ScanCache.Clear();
         DropboxStatus = "Not connected";
         ErrorMessage = "";
     }

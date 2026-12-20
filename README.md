@@ -76,11 +76,11 @@ Because the app runs locally without a central backend, you need to create your 
 
 ## Workflow
 
-1. **Connect**: Enter your Dropbox App Key and Google OAuth Client ID/Secret, then sign in to both accounts via your browser.
-2. **Scan**: Scan your Dropbox account to inventory photos and videos by folder, then select which folders to migrate.
-3. **Options**: Choose **Copy**, **Move**, or **Dry Run**, configure concurrency (1–8 parallel uploads), duplicate skipping, and year album naming.
-4. **Migrate**: Monitor real-time file/byte progress and live logs, with **Pause/Resume** and **Cancel** controls.
-5. **Summary**: Review migrated, skipped, and failed items, albums created, and open the local logs folder.
+1. **Connect**: Enter your Dropbox App Key and Google OAuth Client ID/Secret, then sign in to both accounts via your browser. On subsequent launches, if both connections are still valid, this screen is skipped automatically (accessible anytime via the **Accounts** button on the Scan screen).
+2. **Scan**: Scan your Dropbox account to inventory photos and videos by folder, then select which folders to migrate. Scan results and folder selections are cached locally (`scan-cache.json`) so restarts don't require rescanning; click **Rescan Dropbox** anytime to refresh. If an earlier run was interrupted, a **Resume Previous Migration** card appears so you can pick up right where you left off.
+3. **Options**: Choose **Copy**, **Move**, or **Dry Run**, configure concurrency (1–8 parallel uploads), duplicate skipping, and year album naming. Displays remaining vs. already-uploaded counts.
+4. **Migrate**: Monitor real-time file/byte progress and live logs, with **Pause/Resume** and **Cancel** controls. Previously uploaded files are skipped automatically without reprocessing.
+5. **Summary**: Review migrated, deduplicated, skipped, and failed items, albums created, and open the local logs folder.
 
 ## Album Naming & Date Resolution
 
@@ -109,7 +109,8 @@ All application data is stored locally under `%LOCALAPPDATA%\DbxToGPhotos\`:
 
 - `settings.json` — Preferences and DPAPI-encrypted credentials
 - `google-token/` — DPAPI-encrypted Google OAuth token cache
-- `state.db` — SQLite database tracking migrated files, albums, and jobs
+- `scan-cache.json` — Cached Dropbox scan inventory and folder selection
+- `state.db` — SQLite database tracking migrated files, albums, and resumable jobs
 - `temp/` — Temporary staging directory (files are deleted immediately after upload)
 - `logs/` — Daily rolling Serilog log files
 

@@ -151,6 +151,7 @@ public sealed class MigrationEngine
         MigrationOptions options, MigrationReport report, ProgressTracker tracker, CancellationToken ct)
     {
         var pending = new List<DropboxFile>();
+        var alreadyMigratedCount = 0;
 
         foreach (var file in folder.Files)
         {
@@ -162,9 +163,18 @@ public sealed class MigrationEngine
             }
 
             if (options.SkipAlreadyMigrated && await HandleAlreadyMigratedAsync(file, folder, fr, namer, options, report, tracker, ct))
+            {
+                alreadyMigratedCount++;
                 continue;
+            }
 
             pending.Add(file);
+        }
+
+        if (alreadyMigratedCount > 0)
+        {
+            Emit($"   ⏭ Skipped {alreadyMigratedCount:N0} already-migrated file(s)");
+            tracker.Publish(force: true);
         }
 
         if (options.DryRun)
@@ -269,7 +279,11 @@ public sealed class MigrationEngine
         var deleted = false;
         if (options.Move && !options.DryRun)
         {
-            if (file.IsShared && !options.DeleteSharedFiles)
+            if (samePath?.DeletedFromDropbox == true)
+            {
+                detail += "; already deleted from Dropbox in an earlier run";
+            }
+            else if (file.IsShared && !options.DeleteSharedFiles)
             {
                 detail += "; original kept (file is in a shared Dropbox folder)";
             }
@@ -281,10 +295,18 @@ public sealed class MigrationEngine
                     if (state == MigratedState.Processing)
                     {
                         var check = await _photos.VerifyAsync([record.MediaItemId], ct);
-                        if (check.Count == 1 && check[0].State == VerifyState.Ready)
+                        if (check.Count == 1)
                         {
-                            _store.MarkVerified(record.MediaItemId);
-                            state = MigratedState.Verified;
+                            if (check[0].State == VerifyState.Ready)
+                            {
+                                _store.MarkVerified(record.MediaItemId);
+                                state = MigratedState.Verified;
+                            }
+                            else if (check[0].State == VerifyState.PermissionDenied)
+                            {
+                                _store.UpdateState(record.MediaItemId, MigratedState.Unverifiable);
+                                state = MigratedState.Unverifiable;
+                            }
                         }
                     }
                     if (state == MigratedState.Verified)
@@ -407,6 +429,8 @@ public sealed class MigrationEngine
                     var r = results[i];
                     if (r.Error is null && r.MediaItemId is not null)
                     {
+                        // Persist immediately as Processing so even a crash before Phase 3 won't re-upload on resume.
+                        _store.RecordMigrated(new MigratedRecord(Key(batch[i].File), batch[i].File.PathLower, r.MediaItemId, album.Title, MigratedState.Processing, false));
                         created.Add((batch[i], r.MediaItemId, album.Title));
                         ok++;
                     }
@@ -479,6 +503,7 @@ public sealed class MigrationEngine
 
             if (v is null || v.State == VerifyState.Failed)
             {
+                _store.DeleteByMediaItemId(mediaId);
                 var why = "Google failed to process the video";
                 Emit($"   ❌ {file.Name}: {why}");
                 Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
@@ -486,6 +511,7 @@ public sealed class MigrationEngine
             }
             if (v.State == VerifyState.Missing)
             {
+                _store.DeleteByMediaItemId(mediaId);
                 var why = string.IsNullOrWhiteSpace(v.Detail)
                     ? "Google Photos could not verify the uploaded item; original preserved"
                     : $"Google Photos could not verify the uploaded item ({v.Detail}); original preserved";
@@ -495,6 +521,7 @@ public sealed class MigrationEngine
             }
             if (v.FileName is not null && !string.Equals(v.FileName, file.Name, StringComparison.OrdinalIgnoreCase))
             {
+                _store.DeleteByMediaItemId(mediaId);
                 var why = $"Verification mismatch: Google has '{v.FileName}'";
                 Emit($"   ❌ {file.Name}: {why}");
                 Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
@@ -509,7 +536,8 @@ public sealed class MigrationEngine
                     ? MigratedState.Unverifiable
                     : MigratedState.Processing;
 
-            _store.RecordMigrated(new MigratedRecord(Key(file), file.PathLower, mediaId, albumTitle, migratedState, false));
+            if (migratedState != MigratedState.Processing)
+                _store.UpdateState(mediaId, migratedState);
 
             var detail = isDeduplicated ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
             var deleted = false;
@@ -606,7 +634,7 @@ public sealed class MigrationEngine
 
     // ------------------------------------------------------------------------------------
 
-    private static string Key(DropboxFile f) => f.ContentHash ?? "path:" + f.PathLower;
+    private static string Key(DropboxFile f) => f.MigrationKey;
 
     private static string DisplayFolder(string path) => path.Length == 0 ? "/ (Dropbox root)" : path;
 

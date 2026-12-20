@@ -4,7 +4,7 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:vm="clr-namespace:DbxToGPhotos.App.ViewModels"
       xmlns:local="clr-namespace:DbxToGPhotos.App"
-      Title="Scan">
+      Title="Scan" Loaded="Page_Loaded">
 
     <Page.DataContext>
         <vm:ScanViewModel x:Name="ViewModel"/>
@@ -22,13 +22,14 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="0,0,0,24">
-                <TextBlock Text="Inventory Dropbox" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,12" />
-                <TextBlock Text="We'll scan your Dropbox to find all photos and videos." 
+            <StackPanel Grid.Row="0" Margin="0,0,0,16">
+                <TextBlock Text="Inventory Dropbox" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="Scan your Dropbox to find photos and videos, or resume using your saved scan." 
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
@@ -36,9 +37,29 @@
                         IsOpen="{Binding ErrorText, Converter={StaticResource StringNotEmptyToBooleanConverter}}" 
                         Margin="0,0,0,16"/>
 
-            <Grid Grid.Row="2">
+            <!-- Resume Interrupted Migration Card -->
+            <ui:Card Grid.Row="2" Margin="0,0,0,16"
+                     Visibility="{Binding HasUnfinishedJob, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+                        <TextBlock Text="Resume Previous Migration" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding ResumeSummary}" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Content="Resume" Appearance="Primary" Click="Resume_Click" Margin="0,0,8,0"/>
+                        <ui:Button Content="Dismiss" Command="{Binding DismissUnfinishedJobCommand}"/>
+                    </StackPanel>
+                </Grid>
+            </ui:Card>
+
+            <Grid Grid.Row="3">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="200"/>
+                    <ColumnDefinition Width="210"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
@@ -46,61 +67,62 @@
                     <StackPanel>
                         <TextBlock Text="Scan Progress" FontWeight="SemiBold" Margin="0,0,0,12"/>
                         <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                        
+
                         <TextBlock Text="Files scanned:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding FilesFound}" FontWeight="Medium" Margin="0,0,0,8"/>
-                        
+                        <TextBlock Text="{Binding FilesFound, StringFormat='{}{0:N0}'}" FontWeight="Medium" Margin="0,0,0,8"/>
+
                         <TextBlock Text="Media found:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding MediaFound}" FontWeight="Medium" Margin="0,0,0,8"/>
-                        
+                        <TextBlock Text="{Binding MediaFound, StringFormat='{}{0:N0}'}" FontWeight="Medium" Margin="0,0,0,8"/>
+
                         <TextBlock Text="Total size:" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                         <TextBlock Text="{Binding MediaSizeText}" FontWeight="Medium" Margin="0,0,0,16"/>
 
-                        <ui:Button Content="Start Scan" Appearance="Primary" Click="Start_Click" 
+                        <ui:Button Content="{Binding ScanButtonText}" Appearance="Primary" Click="Start_Click" 
                                    Visibility="{Binding IsScanning, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                                    HorizontalAlignment="Stretch"/>
                         <ui:Button Content="Cancel" Command="{Binding CancelCommand}" 
                                    Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}"
                                    HorizontalAlignment="Stretch"/>
-                </StackPanel>
-            </ui:Card>
+                    </StackPanel>
+                </ui:Card>
 
-            <Grid Grid.Column="1">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                    <ui:Button Content="Select All" Command="{Binding SelectAllCommand}" Margin="0,0,8,0"/>
-                    <ui:Button Content="Deselect All" Command="{Binding DeselectAllCommand}"/>
-                </StackPanel>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <ui:Button Content="Select All" Command="{Binding SelectAllCommand}" Margin="0,0,8,0"/>
+                        <ui:Button Content="Deselect All" Command="{Binding DeselectAllCommand}"/>
+                    </StackPanel>
 
-                <ui:DataGrid Grid.Row="1" ItemsSource="{Binding Folders}" AutoGenerateColumns="False" 
-                             CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
-                             HeadersVisibility="Column">
-                    <ui:DataGrid.Columns>
-                        <DataGridTemplateColumn Header="Select">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0"/>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
-                        <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="*" />
-                        <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="*" />
-                        <DataGridTextColumn Header="Shared" Binding="{Binding SharedStatus}" Width="Auto" />
-                        <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="2*" />
-                    </ui:DataGrid.Columns>
-                </ui:DataGrid>
+                    <ui:DataGrid Grid.Row="1" ItemsSource="{Binding Folders}" AutoGenerateColumns="False" 
+                                 CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                                 HeadersVisibility="Column">
+                        <ui:DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Select">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Margin="12,0,0,0"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Folder" Binding="{Binding DisplayPath}" Width="2*" />
+                            <DataGridTextColumn Header="Items" Binding="{Binding FileCount}" Width="Auto" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding ProgressText}" Width="*" />
+                            <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="Auto" />
+                            <DataGridTextColumn Header="Shared" Binding="{Binding SharedStatus}" Width="Auto" />
+                            <DataGridTextColumn Header="Types" Binding="{Binding Details}" Width="1.5*" />
+                        </ui:DataGrid.Columns>
+                    </ui:DataGrid>
+                </Grid>
             </Grid>
-        </Grid>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <ui:Button Content="Back" Margin="0,0,8,0" Click="Back_Click" />
-            <ui:Button Content="Next" Appearance="Primary" Click="Next_Click" />
-        </StackPanel>
-    </Grid>
+            <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <ui:Button Content="Accounts" Margin="0,0,8,0" Click="Back_Click" />
+                <ui:Button Content="Next" Appearance="Primary" Click="Next_Click" />
+            </StackPanel>
+        </Grid>
     </ScrollViewer>
 </Page>

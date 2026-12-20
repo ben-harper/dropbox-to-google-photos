@@ -15,6 +15,7 @@ public static class AppPaths
     public static string Temp => Ensure(Path.Combine(Root, "temp"));
     public static string Database => Path.Combine(Ensure(Root), "state.db");
     public static string SettingsFile => Path.Combine(Ensure(Root), "settings.json");
+    public static string ScanCacheFile => Path.Combine(Ensure(Root), "scan-cache.json");
     public static string GoogleTokenFolder => Ensure(Path.Combine(Root, "google-token"));
 
     private static string Ensure(string dir)

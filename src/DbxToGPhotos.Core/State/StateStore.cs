@@ -85,7 +85,17 @@ public sealed class StateStore : IDisposable
         Exec("UPDATE migrated SET deleted=1 WHERE dropbox_path=$p", ("$p", dropboxPath));
 
     public void MarkVerified(string mediaItemId) =>
-        Exec("UPDATE migrated SET state='Verified' WHERE media_item_id=$m", ("$m", mediaItemId));
+        UpdateState(mediaItemId, MigratedState.Verified);
+
+    public void UpdateState(string mediaItemId, MigratedState state) =>
+        Exec("UPDATE migrated SET state=$s WHERE media_item_id=$m", ("$s", state.ToString()), ("$m", mediaItemId));
+
+    public void DeleteByMediaItemId(string mediaItemId) =>
+        Exec("DELETE FROM migrated WHERE media_item_id=$m", ("$m", mediaItemId));
+
+    public HashSet<string> GetAllMigratedHashes() =>
+        Query("SELECT DISTINCT content_hash FROM migrated", _ => { }, r => r.GetString(0))
+            .ToHashSet(StringComparer.Ordinal);
 
     public int MigratedCount() => Query("SELECT COUNT(*) FROM migrated", _ => { }, r => r.GetInt32(0)).FirstOrDefault();
 
@@ -121,6 +131,9 @@ public sealed class StateStore : IDisposable
 
     public void SetJobStatus(long id, string status) =>
         Exec("UPDATE jobs SET status=$s WHERE id=$i", ("$s", status), ("$i", id));
+
+    public void DismissUnfinishedJobs() =>
+        Exec("UPDATE jobs SET status='Dismissed' WHERE status IN ('Running','Paused')");
 
     /// <summary>The most recent job that was interrupted (crash, cancel, quota, sign-in expiry), if any.</summary>
     public JobRecord? GetUnfinishedJob() => Query(

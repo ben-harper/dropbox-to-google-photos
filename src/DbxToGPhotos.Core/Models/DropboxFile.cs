@@ -27,6 +27,8 @@ public sealed record DropboxFile
 
     public MediaKind Kind => MediaTypes.Classify(Name);
     public string Extension => MediaTypes.NormalizedExtension(Name);
+    /// <summary>Stable key used in StateStore to identify previously migrated files.</summary>
+    public string MigrationKey => ContentHash ?? "path:" + PathLower;
 
     /// <summary>Display path of the folder containing the file ("" for the root).</summary>
     public string FolderPath

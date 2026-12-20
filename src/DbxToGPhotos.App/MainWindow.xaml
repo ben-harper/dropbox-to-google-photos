@@ -6,7 +6,8 @@
         Title="Dropbox to Google Photos" Height="700" Width="900" MinHeight="500" MinWidth="700" ResizeMode="CanResize"
         WindowBackdropType="Mica"
         ExtendsContentIntoTitleBar="True"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        Loaded="MainWindow_Loaded">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -20,6 +21,11 @@
         <Frame x:Name="RootFrame" Grid.Row="1" NavigationUIVisibility="Hidden"
                TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+        <StackPanel x:Name="StartupOverlay" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+            <ui:ProgressRing IsIndeterminate="True" Width="40" Height="40" Margin="0,0,0,12"/>
+            <TextBlock Text="Checking saved account connections..." Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="14"/>
+        </StackPanel>
     </Grid>
 
 </ui:FluentWindow>
