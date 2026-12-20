@@ -12,7 +12,6 @@ namespace DbxToGPhotos.App.ViewModels;
 public partial class ScanViewModel : ObservableObject
 {
     private readonly AppSettings _settings;
-    private IDropboxService? _dbx;
     private CancellationTokenSource? _cts;
 
     [ObservableProperty] private bool _isScanning;
@@ -39,11 +38,15 @@ public partial class ScanViewModel : ObservableObject
         ErrorText = "";
         StatusText = "Scanning Dropbox...";
         Folders.Clear();
+        _cts?.Dispose();
         _cts = new CancellationTokenSource();
 
         try
         {
-            _dbx = new DropboxService(_settings.DropboxRefreshToken!, _settings.DropboxAppKey, Log.Logger);
+            if (string.IsNullOrWhiteSpace(_settings.DropboxRefreshToken))
+                throw new AuthExpiredException("Dropbox");
+
+            using var dbx = new DropboxService(_settings.DropboxRefreshToken, _settings.DropboxAppKey, Log.Logger);
             
             var progress = new Progress<ScanProgress>(p =>
             {
@@ -54,7 +57,7 @@ public partial class ScanViewModel : ObservableObject
                 StatusText = $"Scanning... Found {p.MediaFilesFound:N0} photos/videos so far";
             });
 
-            var files = await _dbx.ListFilesAsync("", progress, _cts.Token);
+            var files = await dbx.ListFilesAsync("", progress, _cts.Token);
             StatusText = "Building folder tree...";
             
             var inventory = await Task.Run(() => InventoryResult.Build(files));
@@ -79,6 +82,8 @@ public partial class ScanViewModel : ObservableObject
         finally
         {
             IsScanning = false;
+            _cts?.Dispose();
+            _cts = null;
         }
     }
 

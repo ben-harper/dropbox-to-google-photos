@@ -20,6 +20,7 @@ public partial class MigrateViewModel : ObservableObject
     private readonly MigrationOptions _options;
     private MigrationEngine? _engine;
     private CancellationTokenSource? _hardCancel;
+    private bool _started;
 
     [ObservableProperty] private int _folderIndex;
     [ObservableProperty] private int _folderCount;
@@ -49,12 +50,18 @@ public partial class MigrateViewModel : ObservableObject
 
     public async Task StartAsync()
     {
+        if (_started) return;
+        _started = true;
+
         _hardCancel = new CancellationTokenSource();
         var plan = new MigrationPlan(_folders.Select(f => new PlannedFolder(f.Path, f.Files)).ToList());
         
         FilesTotal = plan.TotalFiles;
         BytesTotal = plan.TotalBytes;
         FolderCount = plan.Folders.Count;
+
+        StateStore? store = null;
+        long? jobId = null;
 
         try
         {
@@ -67,7 +74,7 @@ public partial class MigrateViewModel : ObservableObject
 
             using var gp = new GooglePhotosService(gCreds, Log.Logger);
             using var dbx = new DropboxService(_settings.DropboxRefreshToken, _settings.DropboxAppKey, Log.Logger);
-            using var store = new StateStore(AppPaths.Database);
+            store = new StateStore(AppPaths.Database);
             var dateReader = new ExifDateReader();
 
             _engine = new MigrationEngine(dbx, gp, store, dateReader, Log.Logger, AppPaths.Temp);
@@ -84,15 +91,21 @@ public partial class MigrateViewModel : ObservableObject
                 CurrentFile = p.CurrentFile;
             });
 
-            // If not dry-run, create a job record so it can be resumed
+            // If not dry-run, create a job record so it can be tracked/resumed
             if (!_options.DryRun)
             {
                 var selectionJson = JsonSerializer.Serialize(_folders.Select(f => f.Path).ToList());
                 var optionsJson = JsonSerializer.Serialize(_options);
-                store.CreateJob(selectionJson, optionsJson);
+                jobId = store.CreateJob(selectionJson, optionsJson);
             }
 
             Report = await _engine.RunAsync(plan, _options, progress, _hardCancel.Token);
+
+            if (jobId.HasValue)
+            {
+                var status = Report.StopReason == StopReason.Completed ? "Completed" : "Paused";
+                store.SetJobStatus(jobId.Value, status);
+            }
         }
         catch (AuthExpiredException ex)
         {
@@ -110,6 +123,8 @@ public partial class MigrateViewModel : ObservableObject
         {
             Log.Error(ex, "Migration failed completely");
             OnLog($"CRITICAL ERROR: {ex.Message}");
+            if (jobId.HasValue && store is not null)
+                store.SetJobStatus(jobId.Value, "Paused");
             Report ??= new MigrationReport
             {
                 Options = _options,
@@ -122,12 +137,27 @@ public partial class MigrateViewModel : ObservableObject
         {
             IsFinished = true;
             if (_engine != null) _engine.Log -= OnLog;
+            store?.Dispose();
+            _hardCancel?.Dispose();
+            _hardCancel = null;
         }
+    }
+
+    /// <summary>Aborts an active migration cleanly when the application window is closing.</summary>
+    public void AbortForShutdown()
+    {
+        _engine?.RequestStop();
+        try { _hardCancel?.Cancel(); }
+        catch (ObjectDisposedException) { /* already finished */ }
     }
 
     private void OnLog(string msg)
     {
-        Application.Current.Dispatcher.Invoke(() =>
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return;
+
+        _ = dispatcher.InvokeAsync(() =>
         {
             LogMessages.Add(msg);
             if (LogMessages.Count > 100) LogMessages.RemoveAt(0);
