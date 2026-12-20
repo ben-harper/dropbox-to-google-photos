@@ -14,6 +14,10 @@ public sealed record MigrationOptions
     public string YearAlbumFormat { get; init; } = "{year}";
     public string CameraUploadsPath { get; init; } = "/Camera Uploads";
     public bool SkipAlreadyMigrated { get; init; } = true;
+    /// <summary>Losslessly inject EXIF DateTimeOriginal into EXIF-less photos using organic modified date or folder/album year.</summary>
+    public bool SetFallbackDateFromFolderYear { get; init; } = true;
+    /// <summary>Optional cutoff date: EXIF-less photos with modified dates on/before this date preserve their file date; files after it fall back to folder/album year.</summary>
+    public DateTime? FallbackDateCutoff { get; init; }
 }
 
 /// <summary>A folder to migrate, with its direct files (subfolders are separate entries).</summary>

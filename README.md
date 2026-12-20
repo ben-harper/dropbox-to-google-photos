@@ -97,6 +97,8 @@ For files routed to year albums, capture dates are resolved in order:
 3. Dropbox `ClientModified` timestamp
 4. Dropbox `ServerModified` timestamp
 
+For JPEG/PNG/TIFF photos with **no embedded EXIF date**, the **Options** screen includes a lossless EXIF fallback (enabled by default) with an optional **Created-date cutoff (`YYYY-MM-DD`)**: files modified on or before the cutoff preserve their organic file date, while files modified after the cutoff fall back to a matching filename date or Jan 1 of the year in the folder/album name (so Google Photos doesn't assign today's upload date).
+
 ## Supported Media & Limits
 
 - **Photos** (up to 200 MB): `jpg`, `jpeg`, `jpe`, `png`, `gif`, `bmp`, `heic`, `heif`, `avif`, `webp`, `tif`, `tiff`, `ico`, plus common RAW formats (`dng`, `cr2`, `cr3`, `nef`, `arw`, `orf`, `rw2`, `raf`, `srw`, `pef`).

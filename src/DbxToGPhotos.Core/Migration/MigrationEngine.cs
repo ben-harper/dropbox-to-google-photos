@@ -20,13 +20,14 @@ public sealed class MigrationEngine
     internal int ChunkSize { get; set; } = 20;
     internal TimeSpan VideoProcessingWait { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan VideoPollInterval { get; set; } = TimeSpan.FromSeconds(10);
-    internal TimeSpan MissingPollInterval { get; set; } = TimeSpan.FromSeconds(3);
-    internal int MaxMissingPolls { get; set; } = 2;
+    internal TimeSpan MissingPollInterval { get; set; } = TimeSpan.FromSeconds(2);
+    internal int MaxMissingPolls { get; set; } = 1;
 
     private readonly IDropboxService _dropbox;
     private readonly IGooglePhotosService _photos;
     private readonly StateStore _store;
     private readonly IMediaDateReader _dateReader;
+    private readonly IMediaDateWriter _dateWriter;
     private readonly ILogger _log;
     private readonly string _tempDir;
 
@@ -40,12 +41,13 @@ public sealed class MigrationEngine
     public PauseController Pause { get; } = new();
 
     public MigrationEngine(IDropboxService dropbox, IGooglePhotosService photos, StateStore store,
-        IMediaDateReader dateReader, ILogger log, string tempDir)
+        IMediaDateReader dateReader, ILogger log, string tempDir, IMediaDateWriter? dateWriter = null)
     {
         _dropbox = dropbox;
         _photos = photos;
         _store = store;
         _dateReader = dateReader;
+        _dateWriter = dateWriter ?? new ExifDateWriter();
         _log = log;
         _tempDir = tempDir;
     }
@@ -302,7 +304,7 @@ public sealed class MigrationEngine
                                 _store.MarkVerified(record.MediaItemId);
                                 state = MigratedState.Verified;
                             }
-                            else if (check[0].State == VerifyState.PermissionDenied)
+                            else if (IsDeduplicatedVerification(check[0]))
                             {
                                 _store.UpdateState(record.MediaItemId, MigratedState.Unverifiable);
                                 state = MigratedState.Unverifiable;
@@ -360,8 +362,21 @@ public sealed class MigrationEngine
                 try
                 {
                     var rev = await _dropbox.DownloadAsync(file.PathDisplay, temp, new SyncProgress<long>(b => bytes.Download(b)), token);
-                    var (date, source) = DateResolver.Resolve(file, _dateReader.ReadTakenDate(temp));
+                    var exifDate = _dateReader.ReadTakenDate(temp);
+                    var (date, source) = DateResolver.Resolve(file, exifDate);
                     var album = folder.AlbumOverride ?? namer.AlbumFor(folder.FolderPath, date);
+
+                    if (exifDate is null && options.SetFallbackDateFromFolderYear && file.Kind == MediaKind.Photo)
+                    {
+                        var fallback = DateResolver.ResolveFallbackExifDate(file, folder.FolderPath, folder.AlbumOverride, options.FallbackDateCutoff);
+                        if (fallback is { } fb && _dateWriter.TryWriteTakenDate(temp, fb.Date))
+                        {
+                            date = fb.Date;
+                            source = $"{fb.Source} (EXIF injected)";
+                            Emit($"   📅 {file.Name}: no EXIF date; set taken date to {fb.Date:yyyy-MM-dd} ({fb.Source})");
+                        }
+                    }
+
                     var uploadToken = await _photos.UploadAsync(temp, file.Name, MediaTypes.MimeType(file.Name),
                         new SyncProgress<long>(b => bytes.Upload(b)), token);
                     uploaded.Add(new Uploaded(file, rev, album, uploadToken));
@@ -509,7 +524,9 @@ public sealed class MigrationEngine
                 Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, FileOutcome.Failed, why, file.Size));
                 continue;
             }
-            if (v.State == VerifyState.Missing)
+            var isDeduplicated = IsDeduplicatedVerification(v);
+
+            if (v.State == VerifyState.Missing && !isDeduplicated)
             {
                 _store.DeleteByMediaItemId(mediaId);
                 var why = string.IsNullOrWhiteSpace(v.Detail)
@@ -528,7 +545,6 @@ public sealed class MigrationEngine
                 continue;
             }
 
-            var isDeduplicated = v.State == VerifyState.PermissionDenied;
             var isReady = v.State == VerifyState.Ready;
             var migratedState = isReady
                 ? MigratedState.Verified
@@ -539,7 +555,9 @@ public sealed class MigrationEngine
             if (migratedState != MigratedState.Processing)
                 _store.UpdateState(mediaId, migratedState);
 
-            var detail = isDeduplicated ? $"Deduplicated by Google Photos into '{albumTitle}'" : $"Uploaded to '{albumTitle}'";
+            var detail = isDeduplicated
+                ? $"Already in Google Photos (deduplicated; outside app-created scope)"
+                : $"Uploaded to '{albumTitle}'";
             var deleted = false;
             var keptShared = false;
             if (options.Move)
@@ -580,11 +598,27 @@ public sealed class MigrationEngine
                 }
             }
 
-            var suffix = deleted ? " (moved)" : keptShared ? " (shared, original kept)" : isDeduplicated ? " (Deduplicated, original kept)" : "";
+            var suffix = deleted
+                ? " (moved)"
+                : keptShared
+                    ? " (shared, original kept)"
+                    : isDeduplicated
+                        ? (options.Move ? " (already in Google Photos; deduplicated, original kept)" : " (already in Google Photos; deduplicated)")
+                        : "";
             Emit($"   {(isDeduplicated ? "⚠️" : "✅")} {file.Name} → {albumTitle}{suffix}");
             Complete(fr, tracker, new FileResult(file.PathDisplay, folder.FolderPath, albumTitle, isDeduplicated ? FileOutcome.Deduplicated : FileOutcome.Migrated, detail, file.Size, deleted));
         }
     }
+
+    /// <summary>
+    /// Under Google Photos' March 2025 appcreateddata scope, batchGet hides pre-existing (non-app-created)
+    /// items that batchCreate deduplicated against by returning either PERMISSION_DENIED or
+    /// "The provided ID does not match any media items.".
+    /// </summary>
+    private static bool IsDeduplicatedVerification(VerifiedMediaItem v) =>
+        v.State == VerifyState.PermissionDenied ||
+        (v.State == VerifyState.Missing &&
+         (v.Detail?.Contains("does not match any media items", StringComparison.OrdinalIgnoreCase) ?? false));
 
     /// <summary>Finds or creates an album with room for <paramref name="incoming"/> more items (splitting at 20,000).</summary>
     private async Task<AlbumRecord> EnsureAlbumAsync(string baseTitle, int incoming, MigrationReport report, CancellationToken ct)

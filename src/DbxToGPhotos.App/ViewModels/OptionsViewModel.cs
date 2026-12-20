@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using DbxToGPhotos.Core.Inventory;
+using DbxToGPhotos.Core.Metadata;
 using DbxToGPhotos.Core.Migration;
 using DbxToGPhotos.Core.Models;
 using DbxToGPhotos.Core.Settings;
@@ -24,6 +25,8 @@ public partial class OptionsViewModel : ObservableObject
     [ObservableProperty] private int _parallelism;
     [ObservableProperty] private string _yearAlbumFormat = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TotalSummary))] private bool _skipAlreadyMigrated;
+    [ObservableProperty] private bool _setFallbackDateFromFolderYear;
+    [ObservableProperty] private string _fallbackDateCutoff = "";
 
     public string TotalSummary
     {
@@ -50,6 +53,8 @@ public partial class OptionsViewModel : ObservableObject
         Parallelism = _settings.Parallelism;
         YearAlbumFormat = _settings.YearAlbumFormat;
         SkipAlreadyMigrated = _settings.SkipAlreadyMigrated;
+        SetFallbackDateFromFolderYear = _settings.SetFallbackDateFromFolderYear;
+        FallbackDateCutoff = _settings.FallbackDateCutoff;
 
         _totalFiles = selectedFolders.Sum(f => f.DirectMediaCount);
         _totalBytes = (ulong)selectedFolders.Sum(f => (decimal)f.DirectMediaBytes);
@@ -80,11 +85,21 @@ public partial class OptionsViewModel : ObservableObject
         }
     }
 
+    public bool IsCutoffValid() =>
+        !SetFallbackDateFromFolderYear
+        || string.IsNullOrWhiteSpace(FallbackDateCutoff)
+        || DateResolver.TryParseCutoffDate(FallbackDateCutoff) is not null;
+
     public MigrationOptions BuildOptions()
     {
+        var parsedCutoff = DateResolver.TryParseCutoffDate(FallbackDateCutoff);
+        var normalizedCutoff = parsedCutoff?.ToString("yyyy-MM-dd") ?? "";
+
         _settings.Parallelism = Parallelism;
         _settings.YearAlbumFormat = YearAlbumFormat;
         _settings.SkipAlreadyMigrated = SkipAlreadyMigrated;
+        _settings.SetFallbackDateFromFolderYear = SetFallbackDateFromFolderYear;
+        _settings.FallbackDateCutoff = normalizedCutoff;
         _settings.Save();
 
         return new MigrationOptions
@@ -94,6 +109,8 @@ public partial class OptionsViewModel : ObservableObject
             Parallelism = Parallelism,
             YearAlbumFormat = YearAlbumFormat,
             SkipAlreadyMigrated = SkipAlreadyMigrated,
+            SetFallbackDateFromFolderYear = SetFallbackDateFromFolderYear,
+            FallbackDateCutoff = parsedCutoff,
             CameraUploadsPath = _settings.CameraUploadsPath,
         };
     }

@@ -68,6 +68,8 @@ public sealed class AppSettings
     public string YearAlbumFormat { get; set; } = "{year}";
     public int Parallelism { get; set; } = 3;
     public bool SkipAlreadyMigrated { get; set; } = true;
+    public bool SetFallbackDateFromFolderYear { get; set; } = true;
+    public string FallbackDateCutoff { get; set; } = "";
 
     [JsonIgnore]
     public string? GoogleClientSecret

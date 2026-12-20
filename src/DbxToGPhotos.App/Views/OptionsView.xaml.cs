@@ -24,6 +24,16 @@ public partial class OptionsView : Page
 
     private void Start_Click(object sender, RoutedEventArgs e)
     {
+        if (!ViewModel.IsCutoffValid())
+        {
+            MessageBox.Show(
+                "Please enter a valid cutoff date in YYYY-MM-DD format (for example, 2026-07-01), or leave it blank.",
+                "Invalid Cutoff Date",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
         if (ViewModel.IsMove)
         {
             var sharedCount = ViewModel.SelectedFolders.Sum(f => f.DirectSharedCount);
